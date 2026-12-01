@@ -68,8 +68,8 @@ test_that("explore.cluster_fit handles mixed-data fits with FAMD", {
 
   expect_s3_class(exp, "cluster_explore")
   expect_equal(exp$embedding_method, "famd")
-  expect_equal(exp$embedding_labels$x, "Dim 1")
-  expect_equal(exp$embedding_labels$y, "Dim 2")
+  expect_match(exp$embedding_labels$x, "^Dim 1( |$)")
+  expect_match(exp$embedding_labels$y, "^Dim 2( |$)")
   expect_equal(nrow(exp$embedding), nrow(mixed))
   expect_false(is.null(exp$feature_summary))
   expect_true(all(c("feature", "mean") %in% names(exp$feature_summary)))
@@ -86,7 +86,7 @@ test_that("explore.cluster_fit handles categorical-only fits with MCA", {
 
   expect_s3_class(exp, "cluster_explore")
   expect_equal(exp$embedding_method, "mca")
-  expect_equal(exp$embedding_labels$x, "Dim 1")
-  expect_equal(exp$embedding_labels$y, "Dim 2")
+  expect_match(exp$embedding_labels$x, "^Dim 1( |$)")
+  expect_match(exp$embedding_labels$y, "^Dim 2( |$)")
   expect_equal(nrow(exp$embedding), nrow(cat_df))
 })

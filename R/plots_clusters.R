@@ -46,10 +46,21 @@ plotclusters.cluster_explore <- function(x, ...) {
   if (is.null(labels)) {
     labels <- list(x = "PC1", y = "PC2")
   }
-  ggplot2::ggplot(x$plot_data, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cluster"]])) +
-    ggplot2::geom_point(size = 2) +
-    ggplot2::labs(title = "Cluster embedding", x = labels$x, y = labels$y, color = "Cluster") +
-    scalecolorphynotype() +
+  embedding_plot(x$plot_data, labels, "Cluster embedding")
+}
+
+# Scatter colored by cluster, with each cluster named at its median point.
+embedding_plot <- function(d, labels, title) {
+  d$cluster <- cluster_factor(d$cluster)
+  mid <- stats::aggregate(d[c("x", "y")], d["cluster"], stats::median)
+  ggplot2::ggplot(d, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cluster"]])) +
+    ggplot2::geom_point(size = 2, alpha = 0.8) +
+    ggrepel::geom_label_repel(
+      data = mid[mid$cluster != "Noise", ], ggplot2::aes(label = .data[["cluster"]]),
+      color = "black", fontface = "bold", size = 3.5, min.segment.length = 0, max.overlaps = Inf, seed = 1, show.legend = FALSE
+    ) +
+    ggplot2::labs(title = title, x = labels$x, y = labels$y, color = "Cluster") +
+    scale_color_cluster(levels(d$cluster)) +
     themephynotype()
 }
 
@@ -66,10 +77,10 @@ plotclusters.cluster_explore <- function(x, ...) {
 #' Three display variants, matching `factoextra`'s own documented examples
 #' (`?factoextra::fviz_pca`):
 #' \describe{
-#'   \item{`"cluster"`}{Individuals colored and shaped by cluster assignment.
-#'     The default.}
+#'   \item{`"cluster"`}{Individuals colored by cluster assignment, and also
+#'     shaped by it when there are at most six clusters. The default.}
 #'   \item{`"cos2"`}{Individuals colored by their quality of representation
-#'     (`cos2`) on a white-blue-orange gradient.}
+#'     (`cos2`) on a grey-blue-orange gradient.}
 #'   \item{`"label"`}{Individuals shown as text labels (observation names or
 #'     row numbers) instead of points.}
 #' }
@@ -140,7 +151,14 @@ plotbiplot.cluster_explore <- function(x, data = NULL, embedding = c("auto", "pc
   variant <- match.arg(variant)
   biplot_data <- biplot_layers(x$embedding_fit, x$embedding_method, x$plot_data, top_n = top_n)
   ind_df <- biplot_data$ind
+  ind_df$cluster <- cluster_factor(ind_df$cluster)
   var_df <- biplot_data$var
+  # ggplot2 has six default shapes; with more clusters, color alone is used
+  cluster_aes <- if (nlevels(ind_df$cluster) > 6L) {
+    ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cluster"]])
+  } else {
+    ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cluster"]], shape = .data[["cluster"]])
+  }
 
   p <- ggplot2::ggplot()
   p <- p + switch(
@@ -148,26 +166,35 @@ plotbiplot.cluster_explore <- function(x, data = NULL, embedding = c("auto", "pc
     cluster = list(
       ggplot2::geom_point(
         data = ind_df,
-        ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cluster"]], shape = .data[["cluster"]]),
+        cluster_aes,
         size = 1.5
       ),
-      scalecolorphynotype()
+      scale_color_cluster(levels(ind_df$cluster)),
+      ggplot2::labs(color = "Cluster"),
+      if (nlevels(ind_df$cluster) <= 6L) ggplot2::labs(shape = "Cluster")
     ),
     cos2 = ggplot2::geom_point(
       data = ind_df,
       ggplot2::aes(x = .data[["x"]], y = .data[["y"]], color = .data[["cos2"]]),
       size = 1.5
     ),
-    label = ggrepel::geom_text_repel(
-      data = ind_df, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], label = .data[["name"]]),
-      color = "black", size = 4
-    )
+    label = NULL
   )
   if (variant == "cos2") {
-    p <- p + ggplot2::scale_color_gradientn(colors = c("white", "#2E9FDF", "#FC4E07"), name = "cos2")
+    p <- p + ggplot2::scale_color_gradientn(colors = c("grey75", "#56B4E9", "#D55E00"), limits = c(0, 1), name = "cos2")
   }
 
-  p <- p + biplot_variable_layer(var_df, biplot_data$var_geom, biplot_data$var_color)
+  # one text layer for all labels, so variable and observation names repel each other
+  text_df <- data.frame(var_df[c("x", "y", "name")], color = biplot_data$var_color, size = 4)
+  if (variant == "label") {
+    text_df <- rbind(data.frame(ind_df[c("x", "y", "name")], color = "black", size = 3), text_df)
+  }
+  p <- p + biplot_variable_layer(var_df, biplot_data$var_geom, biplot_data$var_color) +
+    ggrepel::geom_text_repel(
+      data = text_df,
+      ggplot2::aes(x = .data[["x"]], y = .data[["y"]], label = .data[["name"]]),
+      color = text_df$color, size = text_df$size, max.overlaps = Inf, seed = 1
+    )
 
   p +
     ggplot2::geom_hline(yintercept = 0, color = "black", linetype = "dashed") +
@@ -178,27 +205,15 @@ plotbiplot.cluster_explore <- function(x, data = NULL, embedding = c("auto", "pc
 
 biplot_variable_layer <- function(var_df, geom, color) {
   if (identical(geom, "arrow")) {
-    list(
-      ggplot2::geom_segment(
-        data = var_df,
-        ggplot2::aes(x = 0, y = 0, xend = .data[["x"]], yend = .data[["y"]]),
-        arrow = grid::arrow(length = grid::unit(0.2, "cm")), color = color, linetype = "dashed"
-      ),
-      ggrepel::geom_text_repel(
-        data = var_df, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], label = .data[["name"]]),
-        color = color, size = 4
-      )
+    ggplot2::geom_segment(
+      data = var_df,
+      ggplot2::aes(x = 0, y = 0, xend = .data[["x"]], yend = .data[["y"]]),
+      arrow = grid::arrow(length = grid::unit(0.2, "cm")), color = color, linetype = "dashed"
     )
   } else {
-    list(
-      ggplot2::geom_point(
-        data = var_df, ggplot2::aes(x = .data[["x"]], y = .data[["y"]]),
-        color = color, shape = 17, size = 1.5
-      ),
-      ggrepel::geom_text_repel(
-        data = var_df, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], label = .data[["name"]]),
-        color = color, size = 4
-      )
+    ggplot2::geom_point(
+      data = var_df, ggplot2::aes(x = .data[["x"]], y = .data[["y"]]),
+      color = color, shape = 17, size = 1.5
     )
   }
 }
@@ -276,7 +291,8 @@ biplot_layers <- function(fit, method, plot_data, top_n = NULL) {
 
 #' Plot cluster sizes
 #'
-#' Display a bar chart of the number of observations per cluster.
+#' Display a bar chart of the number and percentage of observations per
+#' cluster. DBSCAN noise is shown in grey.
 #'
 #' @param x A `cluster_fit`, `metacluster_fit`, or `cluster_explore` object.
 #' @param ... Unused.
@@ -309,16 +325,24 @@ plotclustersizes.metacluster_fit <- function(x, ...) {
 #' @export
 plotclustersizes.cluster_explore <- function(x, ...) {
   dat <- x$size_table
-  dat$cluster <- factor(dat$cluster)
-  ggplot2::ggplot(dat, ggplot2::aes(x = .data[["cluster"]], y = .data[["size"]])) +
-    ggplot2::geom_col(fill = .phynotype_palette$accent) +
+  dat$cluster <- cluster_factor(dat$cluster)
+  dat$label <- sprintf("%d (%.1f%%)", dat$size, 100 * dat$size / sum(dat$size))
+  ggplot2::ggplot(dat, ggplot2::aes(x = .data[["cluster"]], y = .data[["size"]], fill = .data[["cluster"]])) +
+    ggplot2::geom_col(width = 0.7, show.legend = FALSE) +
+    ggplot2::geom_text(ggplot2::aes(label = .data[["label"]]), vjust = -0.5, size = 3.3) +
+    scale_fill_cluster(levels(dat$cluster)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.1))) +
     ggplot2::labs(title = "Cluster sizes", x = "Cluster", y = "Size") +
     themephynotype()
 }
 
 #' Plot feature profiles by cluster
 #'
-#' Display per-cluster mean values for each feature as a grouped bar chart.
+#' Display a heatmap of cluster means. The color is the standardized mean
+#' (cluster mean minus overall mean, divided by the overall SD), so features
+#' with different units can be compared. The text is the mean in original
+#' units, or the percentage of the cluster for a category. Features are sorted
+#' by their largest absolute standardized mean.
 #'
 #' @param x A `cluster_explore` object (produced by [explore()]), or a
 #'   `cluster_fit` or `metacluster_fit`, which is passed to [explore()] first.
@@ -354,17 +378,25 @@ plotfeatureprofiles.metacluster_fit <- function(x, features = NULL, ...) {
 
 #' @export
 plotfeatureprofiles.cluster_explore <- function(x, features = NULL, ...) {
-  if (is.null(x$feature_summary)) {
+  dat <- x$profile_table
+  if (is.null(dat)) {
     stop("Feature profiles are unavailable for this explore object.", call. = FALSE)
   }
-  dat <- x$feature_summary
   if (!is.null(features)) {
     dat <- dat[dat$feature %in% features, , drop = FALSE]
   }
-  dat$cluster <- factor(dat$cluster)
-  ggplot2::ggplot(dat, ggplot2::aes(x = .data[["feature"]], y = .data[["mean"]], fill = .data[["cluster"]])) +
-    ggplot2::geom_col(position = "dodge") +
-    ggplot2::labs(title = "Feature profiles", x = "Feature", y = "Mean", fill = "Cluster") +
-    scalefillphynotype() +
+  dat$cluster <- cluster_factor(dat$cluster)
+  dat$label <- ifelse(dat$share, sprintf("%.0f%%", 100 * dat$mean), formatC(dat$mean, digits = 3, format = "fg"))
+  lim <- max(abs(dat$z), 1e-8)
+  ggplot2::ggplot(dat, ggplot2::aes(x = .data[["cluster"]], y = .data[["feature"]], fill = .data[["z"]])) +
+    ggplot2::geom_tile(color = "white") +
+    ggplot2::geom_text(ggplot2::aes(label = .data[["label"]]), size = 3.3) +
+    ggplot2::scale_y_discrete(limits = names(sort(tapply(abs(dat$z), dat$feature, max)))) +
+    ggplot2::scale_fill_gradient2(low = "#56B4E9", mid = "white", high = "#E69F00", limits = c(-lim, lim)) +
+    ggplot2::labs(
+      title = "Feature profiles",
+      subtitle = "Text = cluster mean (% for categories); color = standardized mean",
+      x = "Cluster", y = NULL, fill = "SD from\noverall mean"
+    ) +
     themephynotype()
 }

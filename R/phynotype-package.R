@@ -15,8 +15,9 @@
 #'   \item **Predict**: assign new observations to learned clusters with
 #'         [predict.cluster_fit()].
 #'   \item **Interpret**: explain the clustering rule with
-#'         [featureimportance()], [limeexplain()], and
-#'         [ceterisparibus()].
+#'         [featureimportance()], [limeexplain()], [ceterisparibus()], and
+#'         [switchpoints()], and find borderline observations with
+#'         [certainty()].
 #' }
 #'
 #' All steps operate through S3 generic functions and return structured objects
@@ -74,7 +75,7 @@
 #'
 #' @seealso [cluster()], [metacluster()], [validate()], [explore()],
 #'   [predict.cluster_fit()], [featureimportance()], [limeexplain()],
-#'   [ceterisparibus()]
+#'   [ceterisparibus()], [switchpoints()], [certainty()]
 #'
 #' @docType package
 #' @name phynotype-package

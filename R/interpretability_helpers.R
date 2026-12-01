@@ -104,25 +104,31 @@ median_sigma <- function(distances) {
 }
 
 # Bandwidth fixed at fit time from the training rows, so a row's soft score
-# does not depend on which other rows are predicted with it.
+# does not depend on which other rows are predicted with it. Distances to the
+# nearest center only: far centers inflate the bandwidth and flatten the scores.
 fit_score_sigma <- function(object) {
   if (identical(object$data_info$input_type, "dist") || object$method %in% c("gmm", "dbscan")) {
     return(NULL)
   }
   d <- stats::predict(object, object$data_info$original_data)$distances
-  if (is.null(d)) NULL else median_sigma(as.matrix(d))
+  if (is.null(d)) return(NULL)
+  d <- as.matrix(d)
+  near <- apply(d, 1, min)
+  # more than half the rows can sit exactly on a prototype (categorical data)
+  median_sigma(if (stats::median(near) > 0) near else d[d > 0])
 }
 
-prediction_score_matrix <- function(prediction, sigma = NULL) {
+prediction_score_matrix <- function(prediction, sigma = NULL, levels = sort(unique(prediction$clusters))) {
   if (!is.null(prediction$membership)) {
     scores <- as.matrix(prediction$membership)
   } else if (!is.null(prediction$distances)) {
     distances <- as.matrix(prediction$distances)
     if (is.null(sigma)) sigma <- median_sigma(distances)
-    scores <- exp(-(distances^2) / (2 * sigma^2))
-    scores <- scores / pmax(rowSums(scores), .Machine$double.eps)
+    # relative to the nearest center, so rows far from every center do not underflow to 0
+    d2 <- distances^2
+    scores <- exp(-(d2 - apply(d2, 1, min)) / (2 * sigma^2))
+    scores <- scores / rowSums(scores)
   } else {
-    levels <- sort(unique(prediction$clusters))
     scores <- outer(prediction$clusters, levels, FUN = "==") * 1
     colnames(scores) <- as.character(levels)
   }
@@ -136,7 +142,13 @@ predict_interpretability <- function(object, data) {
   pred <- stats::predict(object, data)
   sigma <- object$extras$score_sigma
   if (is.null(sigma) && !is.null(pred$distances)) sigma <- fit_score_sigma(object)
-  list(prediction = pred, scores = prediction_score_matrix(pred, sigma))
+  list(prediction = pred, scores = prediction_score_matrix(pred, sigma, sort(unique(object$clusters))))
+}
+
+score_labels <- function(scores) sub("^cluster_", "", colnames(scores))
+
+observation_names <- function(data) {
+  if (is.null(rownames(data))) as.character(seq_len(nrow(data))) else rownames(data)
 }
 
 cluster_score_column <- function(scores, cluster, fallback = 1L) {
@@ -178,7 +190,8 @@ make_feature_grid <- function(training_data, feature, grid = NULL, grid_size = 2
     if (!length(values)) {
       stop("Feature `", feature, "` has no finite values for grid construction.", call. = FALSE)
     }
-    if (length(unique(values)) <= grid_size) {
+    # discrete features (binary, counts) keep their values; others get a regular grid
+    if (length(unique(values)) <= min(grid_size, 10L)) {
       return(sort(unique(values)))
     }
     if (type == "uniform") return(seq(min(values), max(values), length.out = grid_size))
@@ -192,9 +205,13 @@ make_feature_grid <- function(training_data, feature, grid = NULL, grid_size = 2
   sort(unique(values))
 }
 
-interpretability_metric <- function(metric, data, clusters) {
+interpretability_metric <- function(metric, data, clusters, data_info) {
   metric <- match.arg(metric, c("instability", "silhouette", "total_within"))
-  data_num <- interpretability_numeric_basis(data)
+  data_num <- if (identical(data_info$input_type, "matrix")) {
+    restore_preprocessed_matrix(data, data_info)
+  } else {
+    interpretability_numeric_basis(data)
+  }
   switch(
     metric,
     instability = NA_real_,

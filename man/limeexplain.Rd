@@ -61,7 +61,11 @@ A \code{lime_explanation} object with components:
 \describe{
 \item{\code{explanations}}{Tidy data frame with one row per (observation,
 feature) pair, containing the local surrogate coefficient, absolute
-effect size, direction, and rank.}
+effect size, direction, rank, and the weighted \eqn{R^2} of the local
+surrogate (\code{r_squared}, repeated over the rows of an observation). A low
+value means the linear explanation does not describe the fitted rule
+well around that observation. It is \code{NA} when the response is constant
+in the neighborhood.}
 \item{\code{neighborhoods}}{Data frame with all perturbed samples, their
 predicted responses, kernel weights, and distances to the explained
 observation.}

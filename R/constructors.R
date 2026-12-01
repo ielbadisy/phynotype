@@ -90,7 +90,8 @@ new_cluster_explore <- function(size_table,
                                 plot_data,
                                 embedding_method = "pca",
                                 embedding_labels = list(x = "PC1", y = "PC2"),
-                                embedding_fit = NULL) {
+                                embedding_fit = NULL,
+                                profile_table = NULL) {
   structure(
     list(
       size_table = size_table,
@@ -101,7 +102,8 @@ new_cluster_explore <- function(size_table,
       plot_data = plot_data,
       embedding_method = embedding_method,
       embedding_labels = embedding_labels,
-      embedding_fit = embedding_fit
+      embedding_fit = embedding_fit,
+      profile_table = profile_table
     ),
     class = "cluster_explore"
   )
@@ -124,16 +126,16 @@ new_cluster_prediction <- function(clusters,
   )
 }
 
-new_feature_importance <- function(results, summary, settings) {
+new_feature_importance <- function(results, summary, by_cluster, settings) {
   structure(
-    list(results = results, summary = summary, settings = settings),
+    list(results = results, summary = summary, by_cluster = by_cluster, settings = settings),
     class = "feature_importance"
   )
 }
 
-new_ceteris_paribus <- function(profiles, settings) {
+new_ceteris_paribus <- function(profiles, scores, settings) {
   structure(
-    list(profiles = profiles, settings = settings),
+    list(profiles = profiles, scores = scores, settings = settings),
     class = "ceteris_paribus"
   )
 }

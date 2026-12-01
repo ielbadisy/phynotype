@@ -18,7 +18,7 @@ A \pkg{ggplot2} discrete scale object.
 }
 \description{
 Colorblind-friendly discrete color and fill scales (Okabe-Ito palette,
-recycled/interpolated beyond 8 levels) for consistent group colors across
+extended to 12 colors and interpolated beyond) for consistent group colors across
 \pkg{phynotype} figures.
 }
 \examples{

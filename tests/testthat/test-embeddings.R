@@ -40,8 +40,8 @@ test_that("compute_embedding resolves mixed data to FAMD", {
   embedding <- phynotype:::compute_embedding(mixed, clusters)
 
   expect_equal(embedding$method, "famd")
-  expect_equal(embedding$labels$x, "Dim 1")
-  expect_equal(embedding$labels$y, "Dim 2")
+  expect_match(embedding$labels$x, "^Dim 1( |$)")
+  expect_match(embedding$labels$y, "^Dim 2( |$)")
   expect_equal(nrow(embedding$data), nrow(mixed))
   expect_named(embedding$data, c("x", "y", "cluster"))
 })
@@ -56,8 +56,8 @@ test_that("compute_embedding resolves categorical data to MCA", {
   embedding <- phynotype:::compute_embedding(cat_df, clusters)
 
   expect_equal(embedding$method, "mca")
-  expect_equal(embedding$labels$x, "Dim 1")
-  expect_equal(embedding$labels$y, "Dim 2")
+  expect_match(embedding$labels$x, "^Dim 1( |$)")
+  expect_match(embedding$labels$y, "^Dim 2( |$)")
   expect_equal(nrow(embedding$data), nrow(cat_df))
   expect_named(embedding$data, c("x", "y", "cluster"))
 })

@@ -160,15 +160,21 @@ imp$summary
 plot(imp)
 ```
 
-Ceteris paribus profiles show how local predictions change when one feature is
-varied and the other features are held fixed.
+The same result by cluster shows which features hold each cluster together.
+
+```{r plot-importance-cluster}
+plot(imp, type = "cluster")
+```
+
+Ceteris paribus profiles show where an observation would change cluster when one
+feature varies and the others are held fixed. The background is the assigned
+cluster, so a color change is a switch.
 
 ```{r ceteris-paribus}
 cp <- ceterisparibus(
   fit,
-  iris[1:2, 1:4],
+  iris[c(1, 51), 1:4],
   features = c("Petal.Length", "Petal.Width"),
-  grid_size = 6,
   target = "score"
 )
 
@@ -180,15 +186,34 @@ head(cp$profiles)
 plot(cp)
 ```
 
+Switch points give the smallest change in one feature that moves an observation
+to another cluster.
+
+```{r switch-points}
+sw <- switchpoints(fit, iris[c(1, 51, 101), 1:4])
+sw
+```
+
+```{r plot-switch-points}
+plot(sw)
+```
+
+Assignment certainty flags observations that are close to another cluster.
+
+```{r certainty}
+cert <- certainty(fit)
+head(cert[order(cert$gap), ])
+```
+
 LIME-style explanations fit local surrogate models around selected
 observations.
 
 ```{r lime-explain}
 lx <- limeexplain(
   fit,
-  iris[1:2, 1:4],
+  iris[c(1, 51), 1:4],
   n_features = 3,
-  n_permutations = 50,
+  n_permutations = 200,
   seed = 1
 )
 

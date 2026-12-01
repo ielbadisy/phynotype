@@ -3,7 +3,9 @@
 #' Display observation-level silhouette widths colored by cluster, grouped by
 #' cluster and sorted by decreasing width within each cluster. Observations
 #' with negative widths lie closer to a neighboring cluster than to their own
-#' and may be misclassified. The `row` column of the plot data gives the
+#' and may be misclassified. The dashed line is the overall mean width, and the
+#' legend gives the mean width and size of each cluster. DBSCAN noise points are
+#' not a cluster, so they are left out. The `row` column of the plot data gives the
 #' original row index.
 #'
 #' @param x A `cluster_fit` object.
@@ -30,15 +32,22 @@ plotsilhouette.cluster_fit <- function(x, ...) {
     stop("Package `cluster` is required for silhouette plots.", call. = FALSE)
   }
   data <- metric_basis(x$data_info$original_data, x$data_info)
-  sil <- cluster::silhouette(as.integer(x$clusters), stats::dist(data))
+  keep <- which(x$clusters != 0L)
+  if (length(unique(x$clusters[keep])) < 2L) {
+    stop("Silhouette plots need at least two clusters.", call. = FALSE)
+  }
+  sil <- cluster::silhouette(as.integer(x$clusters[keep]), stats::dist(data[keep, , drop = FALSE]))
   # classic silhouette layout: clusters in turn, widths decreasing within each
   o <- order(sil[, "cluster"], -sil[, "sil_width"])
   sil_df <- data.frame(
     observation = seq_along(o),
-    row = o,
+    row = keep[o],
     cluster = factor(sil[o, "cluster"]),
     width = sil[o, "sil_width"]
   )
+  lev <- levels(sil_df$cluster)
+  means <- tapply(sil_df$width, sil_df$cluster, mean)
+  n_noise <- length(x$clusters) - length(keep)
   ggplot2::ggplot(
     sil_df,
     ggplot2::aes(
@@ -50,8 +59,16 @@ plotsilhouette.cluster_fit <- function(x, ...) {
     )
   ) +
     ggplot2::geom_segment(linewidth = 0.7) +
-    ggplot2::labs(title = "Silhouette widths", x = "Observation (sorted within cluster)", y = "Silhouette width", color = "Cluster") +
-    scalecolorphynotype() +
+    ggplot2::geom_hline(yintercept = mean(sil_df$width), linetype = "dashed", linewidth = 0.4) +
+    ggplot2::labs(
+      title = "Silhouette widths",
+      subtitle = paste0(
+        "Dashed line = mean width (", sprintf("%.2f", mean(sil_df$width)), ")",
+        if (n_noise > 0L) paste0("; ", n_noise, " noise points left out")
+      ),
+      x = "Observation (sorted within cluster)", y = "Silhouette width", color = "Cluster: mean (n)"
+    ) +
+    scale_color_cluster(lev, labels = sprintf("%s: %.2f (%d)", lev, means, as.integer(table(sil_df$cluster)))) +
     themephynotype()
 }
 

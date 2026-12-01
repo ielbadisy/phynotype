@@ -9,7 +9,7 @@ ceterisparibus(
   new_data,
   features = NULL,
   grid = NULL,
-  grid_size = 25L,
+  grid_size = 101L,
   target = c("cluster", "score"),
   cluster = NULL,
   parallel = FALSE,
@@ -57,7 +57,8 @@ Deprecated alias for \code{cores}.}
 (default) uses equally spaced values over the observed range, so the tails
 are covered as densely as the centre; \code{"quantile"} uses equally spaced
 sample quantiles, which follow the data density and are sparse in the
-tails. Features with at most \code{grid_size} distinct values use those values.}
+tails. Discrete features (at most 10 distinct values, and no more than
+\code{grid_size}) use their observed values.}
 
 \item{...}{Reserved for future extensions.}
 }
@@ -65,7 +66,9 @@ tails. Features with at most \code{grid_size} distinct values use those values.}
 A \code{ceteris_paribus} object with a tidy \code{profiles} data frame. Each
 row records: the observation index, the feature being varied, the grid
 value at that step, the predicted target (cluster label or score), the
-observed feature value, and the baseline prediction.
+observed feature value, and the baseline prediction. The \code{scores} data
+frame holds what \code{plot()} draws: at each grid point, the assigned cluster
+and the score of every cluster.
 }
 \description{
 Compute individual conditional profiles for a fitted clustering rule. A
@@ -90,8 +93,10 @@ distance-based methods, phynotype converts distances into normalized radial
 similarity scores \eqn{\exp\{-d^2 / (2\sigma^2)\}}, normalized over
 clusters, so that larger values indicate stronger association with a
 cluster prototype. The bandwidth \eqn{\sigma} is the median distance of the
-training rows to the cluster centers, fixed at fit time, so a row's score
-does not depend on the other rows scored with it.
+training rows to their nearest cluster center, fixed at fit time, so a row's
+score does not depend on the other rows scored with it. These scores rank
+the clusters for a row. They are not calibrated probabilities; see
+\code{\link[=certainty]{certainty()}} for a measure that does not depend on \eqn{\sigma}.
 
 These profiles are local diagnostic curves. They should be interpreted as
 behavior of the fitted clustering rule under controlled perturbation, not as
@@ -116,5 +121,6 @@ Statistical Society: Series B}, \strong{82}(4), 1059--1086.
 \seealso{
 \code{\link[=limeexplain]{limeexplain()}} for local linear surrogate explanations,
 \code{\link[=featureimportance]{featureimportance()}} for global permutation importance,
+\code{\link[=switchpoints]{switchpoints()}} for the smallest change that moves an observation,
 \code{\link[=predict.cluster_fit]{predict.cluster_fit()}} which is used internally.
 }

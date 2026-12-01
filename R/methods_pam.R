@@ -73,7 +73,7 @@ predict_pam <- function(object, new_data, ...) {
   if (ncol(dmat) != nrow(medoids) && nrow(dmat) == nrow(medoids)) {
     dmat <- t(dmat)
   }
-  cls <- max.col(-dmat)
+  cls <- max.col(-dmat, ties.method = "first")
   medoid_names <- rownames(medoids)
   if (is.null(medoid_names) || length(medoid_names) != nrow(medoids)) {
     medoid_names <- as.character(seq_len(nrow(medoids)))

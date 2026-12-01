@@ -32,6 +32,9 @@
 #'     statistics for each feature.}
 #'   \item{`separation_table`}{Data frame with per-feature eta-squared
 #'     values.}
+#'   \item{`profile_table`}{Data frame with the mean of each feature in each
+#'     cluster, in original units (the share of the cluster for a category,
+#'     with `share = TRUE`), and its standardized value `z`.}
 #'   \item{`embedding`}{Data frame with two embedding coordinates and cluster
 #'     labels.}
 #' }
@@ -62,6 +65,7 @@ explore.cluster_fit <- function(x, data = NULL, embedding = c("auto", "pca", "fa
   if (inherits(data, "dist")) {
     feature_summary <- NULL
     separation_table <- NULL
+    profile_table <- NULL
   } else {
     summary_data <- if (is.data.frame(data) && !all(vapply(data, is.numeric, logical(1)))) {
       preparemixeddata(data, scale = TRUE)
@@ -72,6 +76,7 @@ explore.cluster_fit <- function(x, data = NULL, embedding = c("auto", "pca", "fa
     }
     feature_summary <- build_feature_summary(summary_data, x$clusters)
     separation_table <- compute_separation_table(summary_data, x$clusters)
+    profile_table <- build_profile_table(data, x$clusters)
   }
   embedding <- compute_embedding(data, x$clusters, method = embedding, data_info = x$data_info)
   prototype_table <- if (!is.null(x$prototypes)) as.data.frame(x$prototypes) else if (!is.null(x$centers)) as.data.frame(x$centers) else NULL
@@ -84,7 +89,8 @@ explore.cluster_fit <- function(x, data = NULL, embedding = c("auto", "pca", "fa
     plot_data = embedding$data,
     embedding_method = embedding$method,
     embedding_labels = embedding$labels,
-    embedding_fit = embedding$fit
+    embedding_fit = embedding$fit,
+    profile_table = profile_table
   )
 }
 
@@ -99,6 +105,7 @@ explore.metacluster_fit <- function(x, data = NULL, embedding = c("auto", "pca",
   if (inherits(data, "dist")) {
     feature_summary <- NULL
     separation_table <- NULL
+    profile_table <- NULL
   } else {
     summary_data <- if (is.data.frame(data) && !all(vapply(data, is.numeric, logical(1)))) {
       preparemixeddata(data, scale = TRUE)
@@ -109,6 +116,7 @@ explore.metacluster_fit <- function(x, data = NULL, embedding = c("auto", "pca",
     }
     feature_summary <- build_feature_summary(summary_data, x$final_clusters)
     separation_table <- compute_separation_table(summary_data, x$final_clusters)
+    profile_table <- build_profile_table(data, x$final_clusters)
   }
   embedding <- compute_embedding(data, x$final_clusters, method = embedding, data_info = x$data_info)
   new_cluster_explore(
@@ -120,6 +128,7 @@ explore.metacluster_fit <- function(x, data = NULL, embedding = c("auto", "pca",
     plot_data = embedding$data,
     embedding_method = embedding$method,
     embedding_labels = embedding$labels,
-    embedding_fit = embedding$fit
+    embedding_fit = embedding$fit,
+    profile_table = profile_table
   )
 }

@@ -32,6 +32,9 @@ A \code{cluster_explore} object with components:
 statistics for each feature.}
 \item{\code{separation_table}}{Data frame with per-feature eta-squared
 values.}
+\item{\code{profile_table}}{Data frame with the mean of each feature in each
+cluster, in original units (the share of the cluster for a category,
+with \code{share = TRUE}), and its standardized value \code{z}.}
 \item{\code{embedding}}{Data frame with two embedding coordinates and cluster
 labels.}
 }

@@ -57,7 +57,11 @@
 #' \describe{
 #'   \item{`explanations`}{Tidy data frame with one row per (observation,
 #'     feature) pair, containing the local surrogate coefficient, absolute
-#'     effect size, direction, and rank.}
+#'     effect size, direction, rank, and the weighted \eqn{R^2} of the local
+#'     surrogate (`r_squared`, repeated over the rows of an observation). A low
+#'     value means the linear explanation does not describe the fitted rule
+#'     well around that observation. It is `NA` when the response is constant
+#'     in the neighborhood.}
 #'   \item{`neighborhoods`}{Data frame with all perturbed samples, their
 #'     predicted responses, kernel weights, and distances to the explained
 #'     observation.}
@@ -177,6 +181,8 @@ limeexplain <- function(object,
     fit <- stats::lm.wfit(x = design, y = response, w = weights)
     coefs <- fit$coefficients[-1]
     coefs[is.na(coefs)] <- 0
+    tss <- sum(weights * (response - stats::weighted.mean(response, weights))^2)
+    r_squared <- if (tss > 0) 1 - sum(weights * fit$residuals^2) / tss else NA_real_
     ord <- order(abs(coefs), decreasing = TRUE)
     keep <- ord[seq_len(min(n_features, length(ord)))]
     explained <- data.frame(
@@ -187,7 +193,8 @@ limeexplain <- function(object,
       estimate = as.numeric(coefs[keep]),
       absolute_effect = abs(as.numeric(coefs[keep])),
       direction = ifelse(coefs[keep] >= 0, "positive", "negative"),
-      rank = seq_along(keep)
+      rank = seq_along(keep),
+      r_squared = r_squared
     )
     neigh <- data.frame(
       observation = obs_id,
@@ -211,6 +218,7 @@ limeexplain <- function(object,
     explanations = round_results(explanations),
     neighborhoods = round_results(neighborhoods),
     settings = list(
+      observations = observation_names(new_data),
       n_features = n_features,
       n_permutations = n_permutations,
       kernel_width = kernel_width,
@@ -232,14 +240,26 @@ encode_interpretability_like <- function(data, reference) {
 
 #' @export
 plot.lime_explanation <- function(x, ...) {
-  ggplot2::ggplot(
-    x$explanations,
-    ggplot2::aes(x = .data[["feature"]], y = .data[["estimate"]], fill = .data[["direction"]])
-  ) +
-    ggplot2::geom_col() +
-    ggplot2::coord_flip() +
-    ggplot2::facet_wrap(stats::as.formula("~ observation"), scales = "free_y") +
-    ggplot2::labs(title = "LIME local explanations", x = NULL, y = "Local surrogate coefficient", fill = "Direction") +
+  d <- x$explanations
+  r2 <- ifelse(is.na(d$r_squared), "NA", sprintf("%.2f", d$r_squared))
+  panel <- paste0("Obs. ", x$settings$observations[d$observation], "\ncluster ", sub("^cluster_", "", d$cluster),
+                  ", local R2 = ", r2)
+  d$panel <- factor(panel, levels = unique(panel))
+  # one key per bar, so each panel has its own order
+  key <- paste(d$observation, d$feature, sep = ":")
+  d$key <- factor(key, levels = rev(key[order(d$observation, d$rank)]))
+  ggplot2::ggplot(d, ggplot2::aes(x = .data[["estimate"]], y = .data[["key"]], fill = .data[["direction"]])) +
+    ggplot2::geom_col(width = 0.7) +
+    ggplot2::geom_vline(xintercept = 0, linewidth = 0.3) +
+    ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]]), scales = "free_y") +
+    ggplot2::scale_y_discrete(labels = function(k) sub("^[0-9]+:", "", k)) +
+    ggplot2::scale_x_continuous(n.breaks = 4) +
     .phynotype_direction_scale_fill() +
-    themephynotype()
+    ggplot2::labs(
+      title = "LIME local explanations",
+      subtitle = "Positive = a higher value favors the cluster named in the panel",
+      x = "Local effect of +1 SD", y = NULL, fill = "Direction"
+    ) +
+    themephynotype() +
+    ggplot2::theme(legend.position = "bottom")
 }

@@ -100,7 +100,7 @@ predict_dbscan_nearest <- function(object, new_data, training) {
     numeric(nrow(new_data))
   )
   dmat <- sqrt(as.matrix(dmat))
-  nearest <- max.col(-dmat)
+  nearest <- max.col(-dmat, ties.method = "first")
   nearest_dist <- dmat[cbind(seq_len(nrow(dmat)), nearest)]
   out <- labels[nearest]
   out[nearest_dist > object$fitted_object$eps] <- object$extras$noise_label

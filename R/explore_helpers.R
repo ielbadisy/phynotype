@@ -15,6 +15,30 @@ build_feature_summary <- function(data, clusters) {
   do.call(rbind, parts)
 }
 
+# Cluster means in original units (shares for categories) and standardized by
+# the overall mean and SD; drawn by plotfeatureprofiles().
+build_profile_table <- function(data, clusters) {
+  share <- character()
+  if (is.data.frame(data) && !all(vapply(data, is.numeric, logical(1)))) {
+    data <- preparemixeddata(data, center = FALSE, scale = FALSE)
+    map <- attr(data, "phynotype_preprocess")$encoded_map
+    share <- map$encoded_feature[map$type != "numeric"]
+  }
+  data <- as.matrix(data)
+  if (is.null(colnames(data))) colnames(data) <- paste0("feature_", seq_len(ncol(data)))
+  means <- rowsum(data, clusters) / as.vector(table(clusters))
+  sds <- apply(data, 2, stats::sd)
+  sds[!is.finite(sds) | sds == 0] <- 1
+  z <- sweep(sweep(means, 2, colMeans(data)), 2, sds, "/")
+  data.frame(
+    cluster = rep(rownames(means), ncol(means)),
+    feature = rep(colnames(means), each = nrow(means)),
+    mean = as.vector(means),
+    z = as.vector(z),
+    share = rep(colnames(means) %in% share, each = nrow(means))
+  )
+}
+
 #' Per-feature cluster separation (eta-squared)
 #'
 #' For feature \eqn{j}, the separation statistic is the eta-squared coefficient

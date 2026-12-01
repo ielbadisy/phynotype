@@ -18,7 +18,9 @@ A \code{ggplot} object.
 Display observation-level silhouette widths colored by cluster, grouped by
 cluster and sorted by decreasing width within each cluster. Observations
 with negative widths lie closer to a neighboring cluster than to their own
-and may be misclassified. The \code{row} column of the plot data gives the
+and may be misclassified. The dashed line is the overall mean width, and the
+legend gives the mean width and size of each cluster. DBSCAN noise points are
+not a cluster, so they are left out. The \code{row} column of the plot data gives the
 original row index.
 }
 \examples{

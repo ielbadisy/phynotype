@@ -19,7 +19,11 @@ Defaults to all features.}
 A \code{ggplot} object.
 }
 \description{
-Display per-cluster mean values for each feature as a grouped bar chart.
+Display a heatmap of cluster means. The color is the standardized mean
+(cluster mean minus overall mean, divided by the overall SD), so features
+with different units can be compared. The text is the mean in original
+units, or the percentage of the cluster for a category. Features are sorted
+by their largest absolute standardized mean.
 }
 \examples{
 fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)

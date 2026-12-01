@@ -74,7 +74,7 @@ predict_kproto <- function(object, new_data, ...) {
   prototypes <- object$prototypes
   lambda <- object$distance_info$lambda
   dmat <- mixed_prototype_distance(x, prototypes, gamma = lambda)
-  cls <- max.col(-dmat)
+  cls <- max.col(-dmat, ties.method = "first")
   new_cluster_prediction(
     clusters = cls,
     membership = NULL,
