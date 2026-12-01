@@ -9,8 +9,8 @@ test_that("plot_consensus returns a PCA-embedding ggplot for metacluster_fit", {
 
   expect_s3_class(p, "ggplot")
   expect_equal(p$labels$title, "Consensus clusters")
-  expect_equal(as.character(p$labels$x), "PC1")
-  expect_equal(as.character(p$labels$y), "PC2")
+  expect_match(p$labels$x, "^PC1 \\(")
+  expect_match(p$labels$y, "^PC2 \\(")
   expect_equal(nrow(p$data), nrow(iris))
 })
 

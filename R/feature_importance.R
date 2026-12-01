@@ -72,6 +72,12 @@
 #'     importance.}
 #'   \item{`summary`}{Data frame with one row per feature, containing the mean
 #'     importance, standard error, and number of repeats.}
+#'   \item{`by_cluster`}{Data frame with one row per (cluster, feature) pair:
+#'     the mean share of the cluster's observations (baseline assignment) that
+#'     leave it when the feature is permuted, its standard error, and the
+#'     number of repeats. It is always this instability measure, whatever
+#'     `metric` or `loss` is. The size-weighted mean over clusters equals the
+#'     overall instability importance.}
 #' }
 #'
 #' @seealso [limeexplain()] for local explanations, [ceterisparibus()] for
@@ -123,7 +129,7 @@ featureimportance <- function(object,
   baseline <- predict_interpretability(object, data)
   baseline_clusters <- baseline$prediction$clusters
   baseline_loss <- if (is.null(loss)) {
-    if (metric == "instability") 0 else interpretability_metric(metric, data, baseline_clusters)
+    if (metric == "instability") 0 else interpretability_metric(metric, data, baseline_clusters, object$data_info)
   } else {
     loss(data, baseline_clusters, object)
   }
@@ -144,7 +150,7 @@ featureimportance <- function(object,
       if (metric == "instability") {
         mean(permuted_clusters != baseline_clusters)
       } else {
-        interpretability_metric(metric, permuted, permuted_clusters)
+        interpretability_metric(metric, permuted, permuted_clusters, object$data_info)
       }
     } else {
       loss(permuted, permuted_clusters, object)
@@ -156,24 +162,32 @@ featureimportance <- function(object,
     } else {
       permuted_loss - baseline_loss
     }
-    data.frame(
-      feature = task$feature,
-      repeat_id = task$repeat_id,
-      baseline = baseline_loss,
-      permuted = permuted_loss,
-      importance = importance
+    moved <- tapply(permuted_clusters != baseline_clusters, baseline_clusters, mean)
+    list(
+      overall = data.frame(
+        feature = task$feature,
+        repeat_id = task$repeat_id,
+        baseline = baseline_loss,
+        permuted = permuted_loss,
+        importance = importance
+      ),
+      by_cluster = data.frame(feature = task$feature, cluster = names(moved), importance = as.numeric(moved))
     )
   }
 
-  results <- do.call(
-    rbind,
-    phynotype_map(task_rows, worker, parallel = parallel, cores = cores, workers = workers, progress = progress)
-  )
+  pieces <- phynotype_map(task_rows, worker, parallel = parallel, cores = cores, workers = workers, progress = progress)
+  results <- do.call(rbind, lapply(pieces, `[[`, "overall"))
   rownames(results) <- NULL
+  by_cluster <- do.call(rbind, lapply(pieces, `[[`, "by_cluster"))
+  by_cluster <- do.call(rbind, lapply(split(by_cluster, by_cluster$cluster), function(d) {
+    data.frame(cluster = d$cluster[1], summarize_importance_results(d))
+  }))
+  rownames(by_cluster) <- NULL
   summary <- summarize_importance_results(results)
   new_feature_importance(
     results = round_results(results),
     summary = round_results(summary),
+    by_cluster = round_results(by_cluster),
     settings = list(
       metric = metric,
       n_repeats = n_repeats,
@@ -186,11 +200,60 @@ featureimportance <- function(object,
   )
 }
 
+#' Plot permutation feature importance
+#'
+#' @param x A `feature_importance` object from [featureimportance()].
+#' @param type `"overall"` draws the importance of each feature, sorted, with
+#'   error bars of one standard error over the repeats. `"cluster"` draws a
+#'   heatmap of the share of each cluster's observations that leave it when the
+#'   feature is permuted, which shows the features that hold each cluster
+#'   together.
+#' @param ... Unused.
+#'
+#' @return A `ggplot` object.
+#'
 #' @export
-plot.feature_importance <- function(x, ...) {
-  ggplot2::ggplot(x$summary, ggplot2::aes(x = .data[["feature"]], y = .data[["importance"]])) +
-    ggplot2::geom_col(fill = .phynotype_palette$accent) +
-    ggplot2::coord_flip() +
-    ggplot2::labs(title = "Permutation feature importance", x = NULL, y = "Importance") +
+#'
+#' @examples
+#' fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+#' imp <- featureimportance(fit, n_repeats = 3, seed = 1)
+#' plot(imp)
+#' plot(imp, type = "cluster")
+plot.feature_importance <- function(x, type = c("overall", "cluster"), ...) {
+  type <- match.arg(type)
+  ord <- rev(x$summary$feature)
+  if (type == "cluster") {
+    d <- x$by_cluster
+    d$cluster <- cluster_factor(d$cluster)
+    return(
+      ggplot2::ggplot(d, ggplot2::aes(x = .data[["cluster"]], y = .data[["feature"]], fill = .data[["importance"]])) +
+        ggplot2::geom_tile(color = "white") +
+        ggplot2::geom_text(ggplot2::aes(label = sprintf("%.0f%%", 100 * .data[["importance"]])), size = 3.3) +
+        ggplot2::scale_y_discrete(limits = ord) +
+        ggplot2::scale_fill_gradient(low = "white", high = "#56B4E9", limits = c(0, 1)) +
+        ggplot2::labs(
+          title = "Feature importance by cluster",
+          subtitle = "Share of the cluster's observations reassigned when the feature is permuted",
+          x = "Cluster", y = NULL, fill = "Reassigned"
+        ) +
+        themephynotype()
+    )
+  }
+  ggplot2::ggplot(x$summary, ggplot2::aes(x = .data[["importance"]], y = .data[["feature"]])) +
+    ggplot2::geom_col(fill = .phynotype_palette$accent, width = 0.7) +
+    ggplot2::geom_linerange(
+      ggplot2::aes(
+        xmin = .data[["importance"]] - .data[["std_error"]],
+        xmax = .data[["importance"]] + .data[["std_error"]]
+      ),
+      linewidth = 0.6, na.rm = TRUE
+    ) +
+    ggplot2::scale_y_discrete(limits = ord) +
+    ggplot2::labs(
+      title = "Permutation feature importance",
+      subtitle = paste0("Metric: ", if (x$settings$used_custom_loss) "custom loss" else x$settings$metric,
+                        "; bars are means, lines are +/- 1 standard error"),
+      x = "Importance", y = NULL
+    ) +
     themephynotype()
 }

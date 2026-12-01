@@ -83,14 +83,12 @@ pad_embedding_coords <- function(coords) {
   coords
 }
 
-embedding_labels <- function(method) {
-  switch(
-    method,
-    pca = list(x = "PC1", y = "PC2"),
-    famd = list(x = "Dim 1", y = "Dim 2"),
-    mca = list(x = "Dim 1", y = "Dim 2"),
-    mds = list(x = "MDS1", y = "MDS2")
-  )
+embedding_labels <- function(method, pct = NULL) {
+  lab <- paste0(switch(method, pca = "PC", famd = "Dim ", mca = "Dim ", mds = "MDS"), 1:2)
+  pct <- pct[1:2]
+  ok <- !is.na(pct)
+  lab[ok] <- sprintf("%s (%.1f%%)", lab[ok], pct[ok])
+  list(x = lab[1], y = lab[2])
 }
 
 compute_pca_embedding <- function(data, clusters) {
@@ -111,7 +109,8 @@ compute_pca_embedding <- function(data, clusters) {
       y = coords[, 2],
       cluster = factor(clusters)
     ),
-    fit = pc
+    fit = pc,
+    pct = 100 * pc$sdev^2 / sum(pc$sdev^2)
   )
 }
 
@@ -131,7 +130,8 @@ compute_famd_embedding <- function(data, clusters) {
       y = coords[, 2],
       cluster = factor(clusters)
     ),
-    fit = NULL
+    fit = NULL,
+    pct = as.matrix(famd$eig)[, 2]
   )
 }
 
@@ -151,7 +151,8 @@ compute_mca_embedding <- function(data, clusters) {
       y = coords[, 2],
       cluster = factor(clusters)
     ),
-    fit = mca
+    fit = mca,
+    pct = as.matrix(mca$eig)[, 2]
   )
 }
 
@@ -210,6 +211,6 @@ compute_embedding <- function(data, clusters, method = "auto", data_info = NULL)
     data = embedding$coords,
     fit = embedding$fit,
     method = resolved,
-    labels = embedding_labels(resolved)
+    labels = embedding_labels(resolved, embedding$pct)
   )
 }

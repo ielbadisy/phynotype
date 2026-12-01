@@ -94,13 +94,13 @@ mfit
 #> <metacluster_fit>
 #>   Methods: kmeans, pam, hclust
 #>   Candidate fits: 12
-#>   Final clusters: 5
+#>   Final clusters: 4
 summary(mfit)
 #> Meta-cluster summary
 #>   Methods: kmeans, pam, hclust
 #>   Candidate fits: 12
-#>   Final clusters: 5
-#>   Sizes: 1=50, 2=37, 3=28, 4=23, 5=12
+#>   Final clusters: 4
+#>   Sizes: 1=50, 2=37, 3=28, 4=35
 ```
 
 Inspect the candidate solutions, consensus selection, and co-association
@@ -116,11 +116,11 @@ head(mfit$candidate_table)
 #> 5         5    pam 2          2
 #> 6         6    pam 3          3
 mfit$selection_summary
-#>   k silhouette
-#> 1 2     0.6567
-#> 2 3     0.7659
-#> 3 4     0.8603
-#> 4 5     0.9076
+#>   k mean_ari silhouette min_size eligible
+#> 1 2   0.5626     0.6567       50     TRUE
+#> 2 3   0.7058     0.7659       28     TRUE
+#> 3 4   0.7143     0.8603       28     TRUE
+#> 4 5   0.6958     0.9076       12     TRUE
 mfit$stability_summary
 #>                         metric mean_agreement min_agreement max_agreement
 #> 1 pairwise_partition_agreement         0.8186        0.6761             1
@@ -140,52 +140,58 @@ round(mfit$coassoc_matrix[1:6, 1:6], 2)
 validate(fit)
 #> <cluster_validation>
 #>   Object type: cluster_fit
-#>   Metrics: 5
-#>             metric  value               scale        direction
-#>         silhouette 0.5528             -1 to 1 higher is better
-#>  calinski_harabasz  561.6 positive, unbounded higher is better
-#>     davies_bouldin  0.662 positive, unbounded  lower is better
-#>       total_within  78.85 positive, unbounded  lower is better
-#>      bootstrap_ari  0.971                <NA>             <NA>
+#>   Metrics: 6
+#>             metric   value               scale        direction
+#>         silhouette  0.5528             -1 to 1 higher is better
+#>  calinski_harabasz   561.6 positive, unbounded higher is better
+#>     davies_bouldin   0.662 positive, unbounded  lower is better
+#>       total_within   78.85 positive, unbounded  lower is better
+#>      bootstrap_ari   0.966                <NA>             <NA>
+#>   bootstrap_ari_sd 0.04152                <NA>             <NA>
 validate(mfit)
 #> <cluster_validation>
 #>   Object type: metacluster_fit
 #>   Metrics: 4
 #>                        metric  value               scale        direction
-#>                    silhouette 0.4926             -1 to 1 higher is better
-#>             calinski_harabasz  494.1 positive, unbounded higher is better
-#>                davies_bouldin 0.8168 positive, unbounded  lower is better
+#>                    silhouette 0.4945             -1 to 1 higher is better
+#>             calinski_harabasz  523.1 positive, unbounded higher is better
+#>                davies_bouldin  0.793 positive, unbounded  lower is better
 #>  pairwise_partition_agreement 0.8186                <NA>             <NA>
 validate(iris[, 1:4], method = "kmeans", k = 2:6, seed = 1)
 #> <cluster_validation>
 #>   Object type: validation_grid
-#>   Metrics: 25
-#>             metric  value               scale        direction k
-#>         silhouette  0.681             -1 to 1 higher is better 2
-#>  calinski_harabasz  513.9 positive, unbounded higher is better 2
-#>     davies_bouldin 0.4043 positive, unbounded  lower is better 2
-#>       total_within  152.3 positive, unbounded  lower is better 2
-#>      bootstrap_ari 0.9973                <NA>             <NA> 2
-#>         silhouette 0.5528             -1 to 1 higher is better 3
-#>  calinski_harabasz  561.6 positive, unbounded higher is better 3
-#>     davies_bouldin  0.662 positive, unbounded  lower is better 3
-#>       total_within  78.85 positive, unbounded  lower is better 3
-#>      bootstrap_ari  0.971                <NA>             <NA> 3
-#>         silhouette 0.4981             -1 to 1 higher is better 4
-#>  calinski_harabasz  530.8 positive, unbounded higher is better 4
-#>     davies_bouldin 0.7803 positive, unbounded  lower is better 4
-#>       total_within  57.23 positive, unbounded  lower is better 4
-#>      bootstrap_ari 0.9052                <NA>             <NA> 4
-#>         silhouette 0.4912             -1 to 1 higher is better 5
-#>  calinski_harabasz  495.4 positive, unbounded higher is better 5
-#>     davies_bouldin  0.816 positive, unbounded  lower is better 5
-#>       total_within  46.46 positive, unbounded  lower is better 5
-#>      bootstrap_ari 0.9219                <NA>             <NA> 5
-#>         silhouette 0.3648             -1 to 1 higher is better 6
-#>  calinski_harabasz  473.9 positive, unbounded higher is better 6
-#>     davies_bouldin 0.9142 positive, unbounded  lower is better 6
-#>       total_within  39.04 positive, unbounded  lower is better 6
-#>      bootstrap_ari 0.8684                <NA>             <NA> 6
+#>   Metrics: 30
+#>             metric   value               scale        direction k
+#>         silhouette   0.681             -1 to 1 higher is better 2
+#>  calinski_harabasz   513.9 positive, unbounded higher is better 2
+#>     davies_bouldin  0.4043 positive, unbounded  lower is better 2
+#>       total_within   152.3 positive, unbounded  lower is better 2
+#>      bootstrap_ari  0.9957                <NA>             <NA> 2
+#>   bootstrap_ari_sd 0.01359                <NA>             <NA> 2
+#>         silhouette  0.5528             -1 to 1 higher is better 3
+#>  calinski_harabasz   561.6 positive, unbounded higher is better 3
+#>     davies_bouldin   0.662 positive, unbounded  lower is better 3
+#>       total_within   78.85 positive, unbounded  lower is better 3
+#>      bootstrap_ari   0.966                <NA>             <NA> 3
+#>   bootstrap_ari_sd 0.04152                <NA>             <NA> 3
+#>         silhouette  0.4981             -1 to 1 higher is better 4
+#>  calinski_harabasz   530.8 positive, unbounded higher is better 4
+#>     davies_bouldin  0.7803 positive, unbounded  lower is better 4
+#>       total_within   57.23 positive, unbounded  lower is better 4
+#>      bootstrap_ari   0.902                <NA>             <NA> 4
+#>   bootstrap_ari_sd 0.09089                <NA>             <NA> 4
+#>         silhouette  0.4912             -1 to 1 higher is better 5
+#>  calinski_harabasz   495.4 positive, unbounded higher is better 5
+#>     davies_bouldin   0.816 positive, unbounded  lower is better 5
+#>       total_within   46.46 positive, unbounded  lower is better 5
+#>      bootstrap_ari   0.914                <NA>             <NA> 5
+#>   bootstrap_ari_sd  0.1148                <NA>             <NA> 5
+#>         silhouette  0.3648             -1 to 1 higher is better 6
+#>  calinski_harabasz   473.9 positive, unbounded higher is better 6
+#>     davies_bouldin  0.9142 positive, unbounded  lower is better 6
+#>       total_within   39.04 positive, unbounded  lower is better 6
+#>      bootstrap_ari  0.8594                <NA>             <NA> 6
+#>   bootstrap_ari_sd  0.1247                <NA>             <NA> 6
 ```
 
 ## Exploration
@@ -300,37 +306,46 @@ plot(imp)
 
 ![](README_files/figure-gfm/plot-feature-importance-1.png)<!-- -->
 
-Ceteris paribus profiles show how local predictions change when one
-feature is varied and the other features are held fixed.
+The same result by cluster shows which features hold each cluster
+together.
+
+``` r
+plot(imp, type = "cluster")
+```
+
+![](README_files/figure-gfm/plot-importance-cluster-1.png)<!-- -->
+
+Ceteris paribus profiles show where an observation would change cluster
+when one feature varies and the others are held fixed. The background is
+the assigned cluster, so a color change is a switch.
 
 ``` r
 cp <- ceterisparibus(
   fit,
-  iris[1:2, 1:4],
+  iris[c(1, 51), 1:4],
   features = c("Petal.Length", "Petal.Width"),
-  grid_size = 6,
   target = "score"
 )
 
 cp
 #> <ceteris_paribus>
 #>   Target: score
-#>   Profiles: 24
+#>   Profiles: 404
 head(cp$profiles)
-#>   observation      feature feature_value target cluster  value observed_value
-#> 1           1 Petal.Length         1.000  score       3 0.6160            1.4
-#> 2           1 Petal.Length         1.500  score       3 0.5688            1.4
-#> 3           1 Petal.Length         3.900  score       3 0.3362            1.4
-#> 4           1 Petal.Length         4.653  score       3 0.2714            1.4
-#> 5           1 Petal.Length         5.360  score       3 0.2177            1.4
-#> 6           1 Petal.Length         6.900  score       3 0.1273            1.4
+#>   observation      feature feature_value target cluster value observed_value
+#> 1           1 Petal.Length         1.000  score       3     1            1.4
+#> 2           1 Petal.Length         1.059  score       3     1            1.4
+#> 3           1 Petal.Length         1.118  score       3     1            1.4
+#> 4           1 Petal.Length         1.177  score       3     1            1.4
+#> 5           1 Petal.Length         1.236  score       3     1            1.4
+#> 6           1 Petal.Length         1.295  score       3     1            1.4
 #>   baseline_value baseline_cluster
-#> 1          0.516                3
-#> 2          0.516                3
-#> 3          0.516                3
-#> 4          0.516                3
-#> 5          0.516                3
-#> 6          0.516                3
+#> 1              1                3
+#> 2              1                3
+#> 3              1                3
+#> 4              1                3
+#> 5              1                3
+#> 6              1                3
 ```
 
 ``` r
@@ -339,15 +354,60 @@ plot(cp)
 
 ![](README_files/figure-gfm/plot-ceteris-paribus-1.png)<!-- -->
 
+Switch points give the smallest change in one feature that moves an
+observation to another cluster.
+
+``` r
+sw <- switchpoints(fit, iris[c(1, 51, 101), 1:4])
+sw
+#> <switch_points>
+#>   Observations: 3
+#>   Features: 4
+#>  observation      feature from to observed switch_value   change change_sd
+#>            1 Petal.Length    3  1      1.4        3.391  1.99100   1.12800
+#>            1 Sepal.Length    3 NA      5.1           NA       NA        NA
+#>            1  Sepal.Width    3 NA      3.5           NA       NA        NA
+#>            1  Petal.Width    3 NA      0.2           NA       NA        NA
+#>            2 Petal.Length    1  2      4.7        4.726  0.02569   0.01455
+#>            2 Sepal.Length    1  2      7.0        7.037  0.03653   0.04411
+#>            2  Petal.Width    1  2      1.4        1.454  0.05437   0.07132
+#>            2  Sepal.Width    1  2      3.2        3.306  0.10650   0.24430
+#>            3 Petal.Length    2  1      6.0        4.674 -1.32600  -0.75110
+#>            3 Sepal.Length    2  1      6.3        4.415 -1.88500  -2.27700
+#>            3  Sepal.Width    2 NA      3.3           NA       NA        NA
+#>            3  Petal.Width    2 NA      2.5           NA       NA        NA
+```
+
+``` r
+plot(sw)
+```
+
+![](README_files/figure-gfm/plot-switch-points-1.png)<!-- -->
+
+Assignment certainty flags observations that are close to another
+cluster.
+
+``` r
+cert <- certainty(fit)
+head(cert[order(cert$gap), ])
+#>     observation cluster alternative     gap    basis borderline
+#> 51           51       1           2 0.02225 distance       TRUE
+#> 115         115       1           2 0.07733 distance       TRUE
+#> 135         135       2           1 0.08990 distance       TRUE
+#> 53           53       2           1 0.13290 distance      FALSE
+#> 99           99       1           3 0.16600 distance      FALSE
+#> 77           77       1           2 0.16950 distance      FALSE
+```
+
 LIME-style explanations fit local surrogate models around selected
 observations.
 
 ``` r
 lx <- limeexplain(
   fit,
-  iris[1:2, 1:4],
+  iris[c(1, 51), 1:4],
   n_features = 3,
-  n_permutations = 50,
+  n_permutations = 200,
   seed = 1
 )
 
@@ -358,19 +418,19 @@ lx
 #>   Effects: 6
 lx$explanations
 #>   observation cluster  target      feature estimate absolute_effect direction
-#> 1           1       3 cluster Petal.Length -0.19820         0.19820  negative
-#> 2           1       3 cluster  Petal.Width -0.09874         0.09874  negative
-#> 3           1       3 cluster Sepal.Length -0.01558         0.01558  negative
-#> 4           2       3 cluster Petal.Length -0.19690         0.19690  negative
-#> 5           2       3 cluster Sepal.Length -0.10440         0.10440  negative
-#> 6           2       3 cluster  Petal.Width -0.06265         0.06265  negative
-#>   rank
-#> 1    1
-#> 2    2
-#> 3    3
-#> 4    1
-#> 5    2
-#> 6    3
+#> 1           1       3 cluster Petal.Length -0.19060         0.19060  negative
+#> 2           1       3 cluster  Petal.Width -0.05883         0.05883  negative
+#> 3           1       3 cluster Sepal.Length -0.03628         0.03628  negative
+#> 4           2       1 cluster Petal.Length -0.41900         0.41900  negative
+#> 5           2       1 cluster Sepal.Length -0.11520         0.11520  negative
+#> 6           2       1 cluster  Petal.Width -0.11070         0.11070  negative
+#>   rank r_squared
+#> 1    1    0.3242
+#> 2    2    0.3242
+#> 3    3    0.3242
+#> 4    1    0.4580
+#> 5    2    0.4580
+#> 6    3    0.4580
 ```
 
 ``` r
@@ -388,7 +448,7 @@ citation("phynotype")
 #> To cite phynotype in publications, use:
 #> 
 #>   El Badisy I (2026). _phynotype: Clustering and Consensus
-#>   Meta-Clustering_. R package version 0.6.4,
+#>   Meta-Clustering_. R package version 0.6.4.9000,
 #>   <https://CRAN.R-project.org/package=phynotype>.
 #> 
 #> A BibTeX entry for LaTeX users is
@@ -397,7 +457,7 @@ citation("phynotype")
 #>     title = {phynotype: Clustering and Consensus Meta-Clustering},
 #>     author = {Imad {El Badisy}},
 #>     year = {2026},
-#>     note = {R package version 0.6.4},
+#>     note = {R package version 0.6.4.9000},
 #>     url = {https://CRAN.R-project.org/package=phynotype},
 #>   }
 ```

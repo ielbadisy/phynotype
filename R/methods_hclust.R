@@ -97,9 +97,9 @@ predict_nearest_center <- function(object, new_data, prediction_type = "nearest_
   if (ncol(dmat) != nrow(centers_mat) && nrow(dmat) == nrow(centers_mat)) {
     dmat <- t(dmat)
   }
-  cls <- as.integer(sub("^cluster_", "", rownames(centers_mat)[max.col(-dmat)]))
+  cls <- as.integer(sub("^cluster_", "", rownames(centers_mat)[max.col(-dmat, ties.method = "first")]))
   if (anyNA(cls)) {
-    cls <- max.col(-dmat)
+    cls <- max.col(-dmat, ties.method = "first")
   }
   colnames(dmat) <- rownames(centers_mat)
   new_cluster_prediction(

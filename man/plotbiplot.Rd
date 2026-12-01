@@ -47,10 +47,10 @@ equivalent, and MDS has no variable space to project.
 Three display variants, matching \code{factoextra}'s own documented examples
 (\code{?factoextra::fviz_pca}):
 \describe{
-\item{\code{"cluster"}}{Individuals colored and shaped by cluster assignment.
-The default.}
+\item{\code{"cluster"}}{Individuals colored by cluster assignment, and also
+shaped by it when there are at most six clusters. The default.}
 \item{\code{"cos2"}}{Individuals colored by their quality of representation
-(\code{cos2}) on a white-blue-orange gradient.}
+(\code{cos2}) on a grey-blue-orange gradient.}
 \item{\code{"label"}}{Individuals shown as text labels (observation names or
 row numbers) instead of points.}
 }

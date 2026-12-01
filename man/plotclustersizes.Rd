@@ -15,7 +15,8 @@ plotclustersizes(x, ...)
 A \code{ggplot} object.
 }
 \description{
-Display a bar chart of the number of observations per cluster.
+Display a bar chart of the number and percentage of observations per
+cluster. DBSCAN noise is shown in grey.
 }
 \examples{
 fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)

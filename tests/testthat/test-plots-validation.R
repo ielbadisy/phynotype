@@ -23,3 +23,13 @@ test_that("plotsilhouette sorts widths within clusters", {
   expect_false(is.unsorted(as.integer(d$cluster)))
   expect_true(all(tapply(d$width, d$cluster, function(w) !is.unsorted(rev(w)))))
 })
+
+test_that("plotsilhouette leaves DBSCAN noise out", {
+  fit <- cluster(iris[, 1:4], method = "dbscan", eps = 0.5, minPts = 5)
+  p <- plotsilhouette(fit)
+  keep <- which(fit$clusters != 0)
+  ref <- cluster::silhouette(fit$clusters[keep], dist(iris[keep, 1:4]))[, "sil_width"]
+  expect_setequal(p$data$row, keep)
+  expect_equal(p$data$width, unname(ref[match(p$data$row, keep)]))
+  expect_match(p$labels$subtitle, "17 noise points")
+})

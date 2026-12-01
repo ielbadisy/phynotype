@@ -18,7 +18,9 @@ The underlying \code{hclust} object, invisibly.
 \description{
 Draw the dendrogram from a hierarchical \code{cluster_fit} (fitted via
 \code{"hclust"} or \code{"agnes"}) or the consensus hierarchical tree from a
-\code{metacluster_fit}.
+\code{metacluster_fit}. Colored boxes show the clusters of the fit and the dashed
+line shows where the tree is cut. Leaf labels are hidden by default when
+there are more than 50 observations (set \code{labels} to show them).
 }
 \examples{
 d <- mixeddistance(iris[, 1:4])

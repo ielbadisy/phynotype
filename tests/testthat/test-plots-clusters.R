@@ -2,8 +2,8 @@ test_that("plot_clusters dispatches for cluster_fit, cluster_explore, and metacl
   fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
   p1 <- plotclusters(fit)
   expect_s3_class(p1, "ggplot")
-  expect_equal(as.character(p1$labels$x), "PC1")
-  expect_equal(as.character(p1$labels$y), "PC2")
+  expect_match(p1$labels$x, "^PC1 \\(73\\.0%\\)$")
+  expect_match(p1$labels$y, "^PC2 \\(")
 
   exp <- explore(fit)
   p2 <- plotclusters(exp)
@@ -40,8 +40,8 @@ test_that("plot_clusters uses FAMD labels for mixed-data fits", {
   p <- plotclusters(fit)
 
   expect_s3_class(p, "ggplot")
-  expect_equal(as.character(p$labels$x), "Dim 1")
-  expect_equal(as.character(p$labels$y), "Dim 2")
+  expect_match(p$labels$x, "^Dim 1 \\(")
+  expect_match(p$labels$y, "^Dim 2")
 })
 
 test_that("plot_clusters uses MCA labels for categorical-only fits", {
@@ -54,8 +54,8 @@ test_that("plot_clusters uses MCA labels for categorical-only fits", {
   p <- plotclusters(fit)
 
   expect_s3_class(p, "ggplot")
-  expect_equal(as.character(p$labels$x), "Dim 1")
-  expect_equal(as.character(p$labels$y), "Dim 2")
+  expect_match(p$labels$x, "^Dim 1 \\(")
+  expect_match(p$labels$y, "^Dim 2")
 })
 
 test_that("plot_biplot renders natively for PCA embeddings", {
@@ -163,4 +163,30 @@ test_that("plotfeatureprofiles accepts a cluster_fit and a metacluster_fit", {
   expect_equal(p$data, plotfeatureprofiles(explore(fit))$data)
   mfit <- metacluster(iris[, 1:4], methods = c("kmeans", "hclust"), k = 2:3, seed = 1)
   expect_s3_class(plotfeatureprofiles(mfit), "ggplot")
+})
+
+test_that("feature profiles give raw means, shares, and standardized means", {
+  fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+  d <- explore(fit)$profile_table
+  ref <- aggregate(iris$Petal.Length, list(clusters(fit)), mean)$x
+  d1 <- d[d$feature == "Petal.Length", ]
+  expect_equal(d1$mean, ref)
+  expect_equal(d1$z, (ref - mean(iris$Petal.Length)) / sd(iris$Petal.Length))
+
+  mix <- data.frame(iris[, 1:3], sp = iris$Species)
+  fm <- cluster(mix, method = "kproto", k = 3, seed = 1)
+  dm <- build_profile_table(mix, fm$clusters)
+  expect_true(all(dm$share == grepl("^sp_", dm$feature)))
+  expect_equal(dm$mean[dm$feature == "sp_setosa"], as.numeric(tapply(mix$sp == "setosa", fm$clusters, mean)))
+})
+
+test_that("noise is labelled and plots render without warnings for many clusters", {
+  expect_equal(levels(cluster_factor(c(0, 1, 2, 10))), c("1", "2", "10", "Noise"))
+  db <- cluster(iris[, 1:4], method = "dbscan", eps = 0.5, minPts = 5)
+  expect_true("Noise" %in% levels(plotclusters(db)$data$cluster))
+  expect_true("Noise" %in% levels(plotclustersizes(db)$data$cluster))
+  k10 <- cluster(iris[, 1:4], method = "kmeans", k = 10, seed = 1)
+  pdf(NULL); on.exit(dev.off())
+  expect_no_warning(print(plotbiplot(k10)))
+  expect_no_warning(print(plotbiplot(k10, variant = "label", top_n = 2)))
 })

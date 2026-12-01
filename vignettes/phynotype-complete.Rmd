@@ -35,7 +35,7 @@ The full pipeline has six steps, each with a single entry-point function:
 | 3 | `validate()` | Score a solution with internal/external metrics |
 | 4 | `explore()` | Summarize sizes, profiles, and embeddings |
 | 5 | `predict()` | Assign new observations |
-| 6 | `featureimportance()` / `limeexplain()` / `ceterisparibus()` | Interpret the clustering rule |
+| 6 | `featureimportance()` / `limeexplain()` / `ceterisparibus()` / `switchpoints()` / `certainty()` | Interpret the clustering rule |
 
 All steps return structured S3 objects with `print()`, `summary()`, and
 `plot()` methods. This vignette is the canonical reference and walks through
@@ -488,7 +488,8 @@ plotclusters(fit_hc)
 **Biplots** (`"pca"` and `"mca"` embeddings only). There is no FAMD or MDS
 equivalent. Three `variant`s:
 
-- `"cluster"` (default): individuals colored and shaped by cluster.
+- `"cluster"` (default): individuals colored by cluster, and also shaped by it
+  when there are at most six clusters.
 - `"cos2"`: individuals colored by quality of representation.
 - `"label"`: individuals shown as text labels instead of points.
 
@@ -614,15 +615,15 @@ not the cluster structure in the data.
 predictor. Every supported method with a `predict()` implementation maps new
 observations to cluster labels (and optionally to distance or membership
 scores). This map is well-defined, deterministic, and can be probed exactly
-like any classifier. The three interpretability functions below operate
-exclusively through this map: they never look at the raw training data or the
-clustering criterion directly. As a result, the explanations describe **the
+like any classifier. The interpretability functions below explain this
+map. They use the training data only to set ranges, scales, and perturbations,
+and not to refit the clusters. As a result, the explanations describe **the
 decision boundary of the fitted model**, not the geometry of the original
 point cloud. This distinction matters: a feature can be highly informative for
 separating the data yet contribute little to the fitted boundary if the
 algorithm did not use it, and vice versa.
 
-All three functions require a fit trained on row-by-feature data with
+These functions require a fit trained on row-by-feature data with
 prediction support (`"kmeans"`, `"pam"`, `"hclust"`, `"agnes"`, `"gmm"`,
 `"kproto"`, `"kmm"`).
 
@@ -668,10 +669,18 @@ imp$summary
 plot(imp)
 ```
 
-The bar chart ranks features by their mean importance. In this k-means fit on
-`iris`, `Petal.Length` and `Petal.Width` dominate: permuting either of them
-strongly disrupts which cluster each observation is sent to, confirming that
-the fitted boundary is primarily organised along the petal dimensions.
+The bar chart ranks features by their mean importance, with lines of one
+standard error over the repeats. In this k-means fit on `iris`, `Petal.Length`
+dominates: permuting it reassigns about half of the observations, far more than
+any other feature.
+
+The overall ranking can hide differences between clusters. The `by_cluster`
+table gives, for each cluster, the share of its observations that leave it when
+a feature is permuted:
+
+```{r}
+plot(imp, type = "cluster")
+```
 
 ## Local explanations (LIME)
 
@@ -727,12 +736,12 @@ lx$explanations[, c("observation", "feature", "estimate", "direction")]
 plot(lx)
 ```
 
-The plot shows one panel per explained observation. Reading the bars:
-observation 1 (setosa, cluster 1) is explained primarily by small
-`Petal.Length` pushing it away from the other clusters; observation 51
-(versicolor) and observation 101 (virginica) are separated mainly along
-`Petal.Width` and `Petal.Length`, consistent with the global importance
-result.
+The plot shows one panel per explained observation and names the cluster being
+explained. A positive bar means that a higher value of the feature favors that
+cluster, and a negative bar means that a lower value does. Check the local
+$R^2$ before reading the bars: a low value means that a linear model does not
+describe the rule well around that observation. In that case, use the profiles
+and switch points below.
 
 ## Ceteris paribus profiles
 
@@ -770,12 +779,55 @@ cp <- ceterisparibus(
 plot(cp)
 ```
 
-Each panel shows one feature; each line corresponds to one explained
-observation. The dashed vertical line marks the observation's actual feature
-value, and the dot marks its baseline prediction. Step changes in the profile
-(for `target = "cluster"`) reveal the exact feature thresholds at which the
-model switches cluster assignment, directly interpretable as phenotype
-decision boundaries.
+Each panel shows one feature, with one band per observation. The color is the
+assigned cluster, so a color change is a switch point (up to the grid
+resolution). The dashed line marks the observed value. A band of one color is
+also informative: this feature alone cannot move the observation to another
+cluster within the observed range.
+
+With `target = "score"`, each observation has its own row of panels, and the
+lines give the score of every cluster. The assigned cluster changes where the
+two highest lines cross. For distance-based methods, the scores show which
+cluster is closer, but they are not calibrated probabilities.
+
+```{r}
+plot(ceterisparibus(fit_km, iris[c(1, 51), 1:4], target = "score"))
+```
+
+## Switch points
+
+**What it answers:** what is the smallest change in one feature that would move
+this observation to another cluster?
+
+`switchpoints()` gives the thresholds shown by the profiles as a table, in
+original units and in SD, with the closest switch first:
+
+```{r}
+sw <- switchpoints(fit_km, iris[c(1, 51, 101), 1:4])
+sw
+plot(sw)
+```
+
+A switch point describes the fitted rule, not the effect of an intervention.
+When features are correlated, changing one alone can give an unrealistic
+observation.
+
+## Assignment certainty
+
+**What it answers:** which observations are close to another cluster?
+
+`certainty()` gives the closest alternative cluster and the gap between the two.
+With $d_1$ the distance to the assigned cluster and $d_2$ the distance to the
+closest other cluster, the gap is $(d_2 - d_1) / d_2$. It is 0 on a boundary and
+1 on a center. For GMM, it is the difference between the two largest posterior
+probabilities, which is on a different scale. The default threshold for
+`borderline` (0.1) is a convention:
+
+```{r}
+cert <- certainty(fit_km)
+head(cert[order(cert$gap), ])
+table(cluster = cert$cluster, borderline = cert$borderline)
+```
 
 ---
 
@@ -800,6 +852,8 @@ pred <- predict(fit, iris[1:5, 1:4])
 imp <- featureimportance(fit, n_repeats = 10, seed = 1)
 lx  <- limeexplain(fit, iris[1:3, 1:4], n_permutations = 200, seed = 1)
 cp  <- ceterisparibus(fit, iris[1:3, 1:4])
+sw  <- switchpoints(fit, iris[1:3, 1:4])
+cert <- certainty(fit)
 
 # 6. Consensus (when a single solution is uncertain)
 mfit <- metacluster(iris[, 1:4],

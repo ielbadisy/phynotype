@@ -36,3 +36,9 @@ test_that("plotdendrogram works on agnes fits", {
   pdf(NULL); on.exit(dev.off())
   expect_s3_class(plotdendrogram(fit), "hclust")
 })
+
+test_that("plotdendrogram passes its arguments on", {
+  pdf(NULL); on.exit(dev.off())
+  fit <- cluster(iris[1:20, 1:4], method = "hclust", k = 2)
+  expect_no_error(plotdendrogram(fit, labels = FALSE, hang = -1, ylab = "h"))
+})

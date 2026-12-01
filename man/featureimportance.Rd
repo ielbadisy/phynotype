@@ -62,6 +62,12 @@ recording the baseline loss, the permuted loss, and the computed
 importance.}
 \item{\code{summary}}{Data frame with one row per feature, containing the mean
 importance, standard error, and number of repeats.}
+\item{\code{by_cluster}}{Data frame with one row per (cluster, feature) pair:
+the mean share of the cluster's observations (baseline assignment) that
+leave it when the feature is permuted, its standard error, and the
+number of repeats. It is always this instability measure, whatever
+\code{metric} or \code{loss} is. The size-weighted mean over clusters equals the
+overall instability importance.}
 }
 }
 \description{
