@@ -82,4 +82,6 @@
 #' @name phynotype-package
 #' @aliases phynotype
 #' @importFrom rlang .data
+#' @importFrom Rcpp sourceCpp
+#' @useDynLib phynotype, .registration = TRUE
 "_PACKAGE"

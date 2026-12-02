@@ -23,9 +23,12 @@ Imports:
     ggrepel,
     mclust,
     parallel,
+    Rcpp,
     rlang,
     stats,
     utils
+LinkingTo:
+    Rcpp
 Suggests:
     FactoMineR,
     testthat (>= 3.0.0),
