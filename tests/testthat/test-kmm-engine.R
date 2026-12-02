@@ -30,7 +30,7 @@ test_that("latent KMM: MIXMOD likelihood, BIC, posteriors, missing values", {
   set.seed(4); n <- 200; y <- rep(1:2, each = 100)
   x <- data.frame(a = rnorm(n, 2 * y), b = rnorm(n) * 10 + 50, g = factor(ifelse(runif(n) < 0.8, y, 3 - y)),
                   h = factor(sample(letters[1:3], n, TRUE)))
-  f <- kmm(x, 2, seed = 1)
+  f <- kmm(x, 2, seed = 1, transform = "none")
   th <- f$parameters
   # log-likelihood recomputed by hand on the original scale
   mu <- sweep(sweep(th$mu, 2, f$num_scale, "*"), 2, f$num_center, "+")
@@ -43,6 +43,7 @@ test_that("latent KMM: MIXMOD likelihood, BIC, posteriors, missing values", {
   }, numeric(n))
   expect_equal(f$loglik, sum(log(rowSums(dens))), tolerance = 1e-6)
   expect_equal(f$bic, -2 * f$loglik + (1 + 2 * 2 + 2 + 2) * log(n))
+  expect_equal(kmm(x, 2, seed = 1)$npar, f$npar + 2)
   expect_equal(unname(f$posterior), unname(dens / rowSums(dens)), tolerance = 1e-6)
   expect_gt(mclust::adjustedRandIndex(f$cluster, y), 0.5)  # Rmixmod reaches the same 0.61 here
   # missing values: dropped from the likelihood; an empty row gets the mixing proportions
@@ -52,4 +53,24 @@ test_that("latent KMM: MIXMOD likelihood, BIC, posteriors, missing values", {
   expect_identical(predict(f2, x2)$clusters, f2$clusters)
   expect_equal(unname(predict(f2, x2)$membership), unname(f2$membership), tolerance = 1e-10)
   expect_identical(certainty(f2)$basis[1], "membership")
+})
+
+test_that("latent KMM Yeo-Johnson: likelihood with Jacobian, recovery under skew, predict, inverse", {
+  set.seed(7); n <- 300; y <- rep(1:3, each = 100)
+  x <- data.frame(a = exp(rnorm(n, y, 0.6)), b = exp(rnorm(n, -y / 2, 0.6)) * 100, g = factor(ifelse(runif(n) < 0.7, y, 1)))
+  f <- kmm(x, 3, seed = 1)
+  th <- f$parameters
+  z <- scale(as.matrix(x[c("a", "b")]))
+  yy <- sapply(1:2, function(j) phynotype:::.kmm_yj(z[, j], th$yj[j]))
+  jac <- sum(sapply(1:2, function(j) (th$yj[j] - 1) * sum(sign(z[, j]) * log1p(abs(z[, j]))))) - n * sum(log(f$num_scale))
+  dens <- sapply(1:3, function(g) th$pi[g] * dnorm(yy[, 1], th$mu[g, 1], sqrt(th$s2[1])) * dnorm(yy[, 2], th$mu[g, 2], sqrt(th$s2[2])) *
+    ifelse(as.integer(x$g) == th$modes[g, 1], 1 - th$eps[1], th$eps[1] / 2))
+  expect_equal(f$loglik, sum(log(rowSums(dens))) + jac, tolerance = 1e-6)
+  expect_true(all(th$yj < 0.7))  # log-normal variables: transform close to log
+  expect_gt(mclust::adjustedRandIndex(f$cluster, y), mclust::adjustedRandIndex(kmm(x, 3, seed = 1, transform = "none")$cluster, y))
+  fc <- cluster(x, "kmm", k = 3, seed = 1)
+  expect_identical(predict(fc, x)$clusters, fc$clusters)
+  v <- c(-3, -0.5, 0, 0.7, 4)
+  for (l in c(-1, 0, 0.5, 2, 3)) expect_equal(phynotype:::.kmm_yj_inv(phynotype:::.kmm_yj(v, l), l), v)
+  expect_true(all(f$prototypes_original$num[, "a"] > 0))
 })

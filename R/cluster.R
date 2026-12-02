@@ -55,7 +55,9 @@
 #'     the parsimonious mixture `[pk, Ej, L, B]` of MIXMOD (Biernacki et al.,
 #'     2006): Gaussian numeric variables with variances common to clusters and
 #'     categorical variables that take the cluster mode with a probability
-#'     learned per variable. It is fitted by EM (`algo = "EM"`, or `"CEM"`) with
+#'     learned per variable, after a Yeo-Johnson transform of each numeric
+#'     variable estimated within the model (`transform = "yj"`, the default;
+#'     `"none"` for the plain model). It is fitted by EM (`algo = "EM"`, or `"CEM"`) with
 #'     k-means++ starts, handles missing values exactly by dropping them from
 #'     each likelihood term, and returns posterior memberships, the
 #'     log-likelihood, BIC and ICL (`fitted_object$bic`), so `k` can be chosen by

@@ -85,8 +85,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // kmm_latent_cpp
-List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int n, int k, IntegerMatrix init, bool cem, int max_iter, double tol);
-RcppExport SEXP _phynotype_kmm_latent_cpp(SEXP xnSEXP, SEXP xcSEXP, SEXP nlevSEXP, SEXP nSEXP, SEXP kSEXP, SEXP initSEXP, SEXP cemSEXP, SEXP max_iterSEXP, SEXP tolSEXP) {
+List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int n, int k, IntegerMatrix init, bool cem, int max_iter, double tol, NumericVector lam0, bool transform);
+RcppExport SEXP _phynotype_kmm_latent_cpp(SEXP xnSEXP, SEXP xcSEXP, SEXP nlevSEXP, SEXP nSEXP, SEXP kSEXP, SEXP initSEXP, SEXP cemSEXP, SEXP max_iterSEXP, SEXP tolSEXP, SEXP lam0SEXP, SEXP transformSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -99,7 +99,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type cem(cemSEXP);
     Rcpp::traits::input_parameter< int >::type max_iter(max_iterSEXP);
     Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
-    rcpp_result_gen = Rcpp::wrap(kmm_latent_cpp(xn, xc, nlev, n, k, init, cem, max_iter, tol));
+    Rcpp::traits::input_parameter< NumericVector >::type lam0(lam0SEXP);
+    Rcpp::traits::input_parameter< bool >::type transform(transformSEXP);
+    rcpp_result_gen = Rcpp::wrap(kmm_latent_cpp(xn, xc, nlev, n, k, init, cem, max_iter, tol, lam0, transform));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -128,7 +130,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_phynotype_kmm_update_cpp", (DL_FUNC) &_phynotype_kmm_update_cpp, 6},
     {"_phynotype_kmm_fit_cpp", (DL_FUNC) &_phynotype_kmm_fit_cpp, 12},
     {"_phynotype_kmm_wdist_cpp", (DL_FUNC) &_phynotype_kmm_wdist_cpp, 8},
-    {"_phynotype_kmm_latent_cpp", (DL_FUNC) &_phynotype_kmm_latent_cpp, 9},
+    {"_phynotype_kmm_latent_cpp", (DL_FUNC) &_phynotype_kmm_latent_cpp, 11},
     {"_phynotype_kmm_latent_post_cpp", (DL_FUNC) &_phynotype_kmm_latent_post_cpp, 9},
     {NULL, NULL, 0}
 };
