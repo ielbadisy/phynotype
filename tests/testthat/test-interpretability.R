@@ -120,11 +120,12 @@ test_that("ceteris_paribus can profile cluster scores", {
 test_that("ceteris_paribus plot uses the profile display path", {
   fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
   cp <- ceterisparibus(fit, iris[1, 1:4, drop = FALSE], features = 1:2, grid_size = 4, target = "score")
-  plt <- plot(cp)
+  plt <- plot(cp, style = "profiles")
 
   expect_s3_class(plt, "ggplot")
-  expect_equal(plt$labels$title, "Ceteris paribus profiles: Obs. 1")
+  expect_equal(plt$labels$title, "How strongly does Obs. 1 belong to each cluster?")
   expect_equal(plt$labels$y, "Cluster score")
+  expect_equal(plot(cp)$labels$title, "Obs. 1 is in cluster 3. What single change would move it?")
 })
 
 test_that("lime_explain returns local surrogate effects", {
@@ -294,4 +295,81 @@ test_that("prediction next to a boundary is deterministic and leaves the RNG alo
     expect_length(unique(replicate(30, predict(fit, mid)$clusters)), 1)
     expect_identical(.Random.seed, before)
   }
+})
+
+test_that("cluster map borders agree with switchpoints() and the map renders on hard cases", {
+  x <- iris[, 1:4]
+  fit <- cluster(x, method = "kmeans", k = 3, seed = 1)
+  cp <- ceterisparibus(fit, x[c(1, 51), ])
+  sw <- switchpoints(fit, x[c(1, 51), ])$table
+  for (r in which(!is.na(sw$to))) {
+    b <- cp$borders[cp$borders$observation == sw$observation[r] & cp$borders$feature == sw$feature[r], ]
+    ends <- c(b$left_value, b$right_value)
+    expect_equal(min(abs(ends - sw$switch_value[r])), 0, tolerance = 1e-5)
+  }
+  # each border separates two clusters at the reported values
+  b <- cp$borders[1, ]
+  probe <- x[rep(c(1, 51)[b$observation], 2), ]
+  probe[[b$feature]] <- c(b$left_value, b$right_value)
+  expect_equal(as.character(predict(fit, probe)$clusters), c(b$left, b$right))
+
+  mix <- data.frame(iris[, 1:3], sp = iris$Species)
+  fm <- cluster(mtcars, method = "kmeans", k = 3, seed = 1, scale = TRUE)
+  cases <- list(
+    ceterisparibus(fit, x[51, ]), cp,
+    ceterisparibus(cluster(mix, method = "kproto", k = 3, seed = 1), mix[c(1, 51), ]),
+    ceterisparibus(cluster(x, method = "dbscan", eps = 0.5, minPts = 5), x[51, ]),
+    ceterisparibus(fm, mtcars[1, ], features = c("cyl", "am", "hp"))
+  )
+  pdf(NULL); on.exit(dev.off())
+  for (c in cases) {
+    expect_no_warning(print(plot(c)))
+    expect_no_warning(print(plot(c, style = "profiles")))
+  }
+  expect_false(any(cases[[5]]$borders$exact & cases[[5]]$borders$feature %in% c("cyl", "am")))
+})
+
+test_that("cluster map sentences name the closest move", {
+  fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+  p <- plot(ceterisparibus(fit, iris[51, 1:4]))
+  txt <- p$layers[[length(p$layers)]]$data
+  expect_match(txt$text[txt$feature == "Petal.Length"], "^4\\.7 to 4\\.73 moves it to cluster 2 \\(\\+0\\.01 SD\\)$")
+  expect_equal(levels(p$layers[[1]]$data$panel)[1], "Petal.Length")
+  p1 <- plot(ceterisparibus(fit, iris[1, 1:4]))
+  txt1 <- p1$layers[[length(p1$layers)]]$data
+  expect_equal(sum(txt1$text == "cannot move it alone within the observed range"), 3)
+})
+
+test_that("LIME and certainty plots render and grade trust", {
+  fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+  lx <- limeexplain(fit, iris[c(1, 101), 1:4], n_permutations = 200, seed = 1)
+  pdf(NULL); on.exit(dev.off())
+  expect_no_warning(print(plot(lx)))
+  expect_no_warning(print(plot(lx, style = "bars")))
+  r2 <- unique(lx$explanations$r_squared)
+  grade <- as.character(cut(r2, c(-Inf, 0.4, 0.7, Inf), labels = c("weak", "moderate", "good")))
+  expect_true(all(vapply(grade, function(g) any(grepl(paste("trust", g), levels(plot(lx)$data$panel))), TRUE)))
+  ce <- certainty(fit)
+  expect_s3_class(ce, "cluster_certainty")
+  expect_s3_class(ce[ce$cluster == 1, ], "cluster_certainty")
+  p <- plot(ce)
+  expect_no_warning(print(p))
+  expect_equal(p$labels$subtitle, sprintf("%d of 150 observations are on a border (gap < 0.1)", sum(ce$borderline)))
+  expect_no_warning(print(plot(certainty(cluster(iris[, 1:4], method = "gmm", k = 3)))))
+})
+
+test_that("one-line answers match the data they summarize", {
+  fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+  n <- sizes(fit)
+  expect_equal(plotclustersizes(fit)$labels$subtitle,
+               sprintf("Largest: cluster %s (%.0f%%). Smallest: cluster %s (%.0f%%).",
+                       names(which.max(n)), 100 * max(n) / 150, names(which.min(n)), 100 * min(n) / 150))
+  sil <- cluster::silhouette(fit$clusters, dist(scale(iris[, 1:4], scale = FALSE)))
+  m <- tapply(sil[, "sil_width"], sil[, "cluster"], mean)
+  expect_match(plotsilhouette(fit)$labels$subtitle, sprintf("Best fit: cluster %s \\(%.2f\\)", names(which.max(m)), max(m)))
+  imp <- featureimportance(fit, n_repeats = 3, seed = 1)
+  expect_match(plot(imp)$labels$subtitle, sprintf("^Shuffling %s reassigns %.0f%%", imp$summary$feature[1], 100 * imp$summary$importance[1]))
+  prof <- explore(fit)$profile_table
+  top3 <- prof[prof$cluster == "3", ][which.max(abs(prof$z[prof$cluster == "3"])), ]
+  expect_match(plotfeatureprofiles(fit)$labels$subtitle, paste0("(^|\n)Cluster 3: ", ifelse(top3$z > 0, "high ", "low "), top3$feature))
 })

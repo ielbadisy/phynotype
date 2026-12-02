@@ -232,8 +232,8 @@ plot.feature_importance <- function(x, type = c("overall", "cluster"), ...) {
         ggplot2::scale_y_discrete(limits = ord) +
         ggplot2::scale_fill_gradient(low = "white", high = "#56B4E9", limits = c(0, 1)) +
         ggplot2::labs(
-          title = "Feature importance by cluster",
-          subtitle = "Share of the cluster's observations reassigned when the feature is permuted",
+          title = "Which features hold each cluster together?",
+          subtitle = "Share of the cluster's observations that leave it when the feature is shuffled",
           x = "Cluster", y = NULL, fill = "Reassigned"
         ) +
         themephynotype()
@@ -250,9 +250,14 @@ plot.feature_importance <- function(x, type = c("overall", "cluster"), ...) {
     ) +
     ggplot2::scale_y_discrete(limits = ord) +
     ggplot2::labs(
-      title = "Permutation feature importance",
-      subtitle = paste0("Metric: ", if (x$settings$used_custom_loss) "custom loss" else x$settings$metric,
-                        "; bars are means, lines are +/- 1 standard error"),
+      title = "Which features does the clustering rule rely on?",
+      subtitle = if (!x$settings$used_custom_loss && x$settings$metric == "instability") {
+        sprintf("Shuffling %s reassigns %.0f%% of the observations; lines = +/- 1 standard error",
+                x$summary$feature[1], 100 * x$summary$importance[1])
+      } else {
+        paste0("Metric: ", if (x$settings$used_custom_loss) "custom loss" else x$settings$metric,
+               "; bars are means, lines are +/- 1 standard error")
+      },
       x = "Importance", y = NULL
     ) +
     themephynotype()

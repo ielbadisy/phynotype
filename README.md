@@ -316,36 +316,33 @@ plot(imp, type = "cluster")
 ![](README_files/figure-gfm/plot-importance-cluster-1.png)<!-- -->
 
 Ceteris paribus profiles show where an observation would change cluster
-when one feature varies and the others are held fixed. The background is
-the assigned cluster, so a color change is a switch.
+when one feature varies and the others are held fixed. The plot is a
+cluster map: each bar is one feature, the color is the cluster at each
+value, the triangle is the observation now, and the sentence gives the
+closest move.
 
 ``` r
-cp <- ceterisparibus(
-  fit,
-  iris[c(1, 51), 1:4],
-  features = c("Petal.Length", "Petal.Width"),
-  target = "score"
-)
+cp <- ceterisparibus(fit, iris[51, 1:4])
 
 cp
 #> <ceteris_paribus>
-#>   Target: score
+#>   Target: cluster
 #>   Profiles: 404
 head(cp$profiles)
-#>   observation      feature feature_value target cluster value observed_value
-#> 1           1 Petal.Length         1.000  score       3     1            1.4
-#> 2           1 Petal.Length         1.059  score       3     1            1.4
-#> 3           1 Petal.Length         1.118  score       3     1            1.4
-#> 4           1 Petal.Length         1.177  score       3     1            1.4
-#> 5           1 Petal.Length         1.236  score       3     1            1.4
-#> 6           1 Petal.Length         1.295  score       3     1            1.4
+#>   observation      feature feature_value  target cluster value observed_value
+#> 1           1 Sepal.Length         4.300 cluster       1     1              7
+#> 2           1 Sepal.Length         4.336 cluster       1     1              7
+#> 3           1 Sepal.Length         4.372 cluster       1     1              7
+#> 4           1 Sepal.Length         4.408 cluster       1     1              7
+#> 5           1 Sepal.Length         4.444 cluster       1     1              7
+#> 6           1 Sepal.Length         4.480 cluster       1     1              7
 #>   baseline_value baseline_cluster
-#> 1              1                3
-#> 2              1                3
-#> 3              1                3
-#> 4              1                3
-#> 5              1                3
-#> 6              1                3
+#> 1              1                1
+#> 2              1                1
+#> 3              1                1
+#> 4              1                1
+#> 5              1                1
+#> 6              1                1
 ```
 
 ``` r
@@ -399,8 +396,15 @@ head(cert[order(cert$gap), ])
 #> 77           77       1           2 0.16950 distance      FALSE
 ```
 
+``` r
+plot(cert)
+```
+
+![](README_files/figure-gfm/plot-certainty-1.png)<!-- -->
+
 LIME-style explanations fit local surrogate models around selected
-observations.
+observations. The plot shows which features pull each observation into
+its cluster, with a trust grade from the local R2.
 
 ``` r
 lx <- limeexplain(

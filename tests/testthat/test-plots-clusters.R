@@ -17,7 +17,7 @@ test_that("plot_clusters dispatches for cluster_fit, cluster_explore, and metacl
   )
   p3 <- plotclusters(mfit)
   expect_s3_class(p3, "ggplot")
-  expect_equal(p3$labels$title, "Consensus clusters")
+  expect_equal(p3$labels$title, "Which observations group together across methods?")
 })
 
 test_that("plot_clusters uses MDS labels for distance-based fits", {

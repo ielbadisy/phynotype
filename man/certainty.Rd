@@ -17,7 +17,8 @@ membership probabilities (every method with prediction except
 borderline. The default, 0.1, is a convention, not a tested cutoff.}
 }
 \value{
-A data frame with one row per observation: \code{observation} (row
+A \code{cluster_certainty} data frame (with a \link[=plot.cluster_certainty]{plot()}
+method) with one row per observation: \code{observation} (row
 index), \code{cluster} (predicted cluster), \code{alternative} (closest other
 cluster), \code{gap}, \code{basis} (\code{"distance"} or \code{"membership"}), and
 \code{borderline}.

@@ -238,28 +238,102 @@ encode_interpretability_like <- function(data, reference) {
   encoded[(nrow(reference) + 1L):nrow(encoded), , drop = FALSE]
 }
 
+#' Plot LIME explanations
+#'
+#' The default `"tug"` style answers: which features pull the observation into
+#' the explained cluster? A bar on the right means that raising the feature
+#' (by one training SD) keeps the observation in the cluster; a bar on the left
+#' means that raising it moves the observation out. Each panel gives a trust
+#' grade from the weighted \eqn{R^2} of the local linear surrogate: weak below
+#' 0.4, moderate below 0.7, good above. Bars are faded when trust is weak; then
+#' prefer the map from [ceterisparibus()].
+#'
+#' The `"bars"` style draws the signed coefficients, colored by direction.
+#'
+#' @param x A `lime_explanation` object from [limeexplain()].
+#' @param style `"tug"` (default) or `"bars"`.
+#' @param ... Unused.
+#'
+#' @return A `ggplot` object.
+#'
 #' @export
-plot.lime_explanation <- function(x, ...) {
+#'
+#' @examples
+#' fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
+#' lx <- limeexplain(fit, iris[c(51, 101), 1:4], n_permutations = 200, seed = 1)
+#' plot(lx)
+#' plot(lx, style = "bars")
+plot.lime_explanation <- function(x, style = c("tug", "bars"), ...) {
+  style <- match.arg(style)
   d <- x$explanations
+  cl <- sub("^cluster_", "", d$cluster)
+  trust <- as.character(cut(d$r_squared, c(-Inf, 0.4, 0.7, Inf), labels = c("weak", "moderate", "good")))
+  trust[is.na(trust)] <- "unknown"
   r2 <- ifelse(is.na(d$r_squared), "NA", sprintf("%.2f", d$r_squared))
-  panel <- paste0("Obs. ", x$settings$observations[d$observation], "\ncluster ", sub("^cluster_", "", d$cluster),
-                  ", local R2 = ", r2)
+  obs <- paste("Obs.", x$settings$observations[d$observation])
+  panel <- if (style == "tug") {
+    paste0(obs, " (", cluster_name(cl), "): trust ", trust, ", R2 = ", r2)
+  } else {
+    paste0(obs, "\ncluster ", cl, ", local R2 = ", r2)
+  }
   d$panel <- factor(panel, levels = unique(panel))
   # one key per bar, so each panel has its own order
   key <- paste(d$observation, d$feature, sep = ":")
   d$key <- factor(key, levels = rev(key[order(d$observation, d$rank)]))
-  ggplot2::ggplot(d, ggplot2::aes(x = .data[["estimate"]], y = .data[["key"]], fill = .data[["direction"]])) +
-    ggplot2::geom_col(width = 0.7) +
-    ggplot2::geom_vline(xintercept = 0, linewidth = 0.3) +
-    ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]]), scales = "free_y") +
-    ggplot2::scale_y_discrete(labels = function(k) sub("^[0-9]+:", "", k)) +
-    ggplot2::scale_x_continuous(n.breaks = 4) +
-    .phynotype_direction_scale_fill() +
+  if (style == "bars") {
+    return(
+      ggplot2::ggplot(d, ggplot2::aes(x = .data[["estimate"]], y = .data[["key"]], fill = .data[["direction"]])) +
+        ggplot2::geom_col(width = 0.7) +
+        ggplot2::geom_vline(xintercept = 0, linewidth = 0.3) +
+        ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]]), scales = "free_y") +
+        ggplot2::scale_y_discrete(labels = function(k) sub("^[0-9]+:", "", k)) +
+        ggplot2::scale_x_continuous(n.breaks = 4) +
+        .phynotype_direction_scale_fill() +
+        ggplot2::labs(
+          title = "LIME local explanations",
+          subtitle = "Positive = a higher value favors the cluster named in the panel",
+          x = "Local effect of +1 SD", y = NULL, fill = "Direction"
+        ) +
+        themephynotype() +
+        ggplot2::theme(legend.position = "bottom")
+    )
+  }
+  d$weak <- trust == "weak"
+  lim <- 1.7 * max(abs(d$estimate), 1e-8)
+  heads <- d[!duplicated(d$panel), ]
+  one <- nlevels(d$panel) == 1L
+  same <- length(unique(cl)) == 1L && !is.null(x$settings$cluster)
+  ggplot2::ggplot(d, ggplot2::aes(x = .data[["estimate"]], y = .data[["key"]])) +
+    ggplot2::annotate("rect", xmin = -Inf, xmax = 0, ymin = -Inf, ymax = Inf, fill = .phynotype_palette$negative, alpha = 0.06) +
+    ggplot2::annotate("rect", xmin = 0, xmax = Inf, ymin = -Inf, ymax = Inf, fill = .phynotype_palette$positive, alpha = 0.06) +
+    ggplot2::geom_col(ggplot2::aes(fill = .data[["direction"]], alpha = .data[["weak"]]), width = 0.6) +
+    ggplot2::geom_vline(xintercept = 0) +
+    ggplot2::geom_text(
+      ggplot2::aes(label = .data[["feature"]], hjust = ifelse(.data[["estimate"]] >= 0, -0.08, 1.08)), size = 3.2
+    ) +
+    ggplot2::geom_text(
+      data = heads, ggplot2::aes(x = -lim, y = Inf, label = paste("raising it moves it OUT of", cluster_name(cl[!duplicated(d$panel)]))),
+      hjust = 0, vjust = 1.5, size = 3.2, fontface = "bold", color = .phynotype_palette$negative
+    ) +
+    ggplot2::geom_text(
+      data = heads, ggplot2::aes(x = lim, y = Inf, label = paste("raising it keeps it IN", cluster_name(cl[!duplicated(d$panel)]))),
+      hjust = 1, vjust = 1.5, size = 3.2, fontface = "bold", color = .phynotype_palette$positive
+    ) +
+    ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]]), scales = "free_y", ncol = 1) +
+    .phynotype_direction_scale_fill(guide = "none") +
+    ggplot2::scale_alpha_manual(values = c(`FALSE` = 1, `TRUE` = 0.4), guide = "none") +
+    ggplot2::scale_x_continuous(limits = c(-lim, lim)) +
+    ggplot2::scale_y_discrete(labels = NULL, expand = ggplot2::expansion(add = c(0.6, 1.4))) +
     ggplot2::labs(
-      title = "LIME local explanations",
-      subtitle = "Positive = a higher value favors the cluster named in the panel",
-      x = "Local effect of +1 SD", y = NULL, fill = "Direction"
+      title = if (one) sprintf("Which features pull %s into %s?", obs[1], cluster_name(cl[1]))
+              else if (same) sprintf("Which features pull each observation into %s?", cluster_name(cl[1]))
+              else "Which features pull each observation into its cluster?",
+      subtitle = "Local linear summary around each observation. Faded bars = weak trust: use the cluster map instead.",
+      x = "Effect of raising the feature by 1 SD", y = NULL
     ) +
     themephynotype() +
-    ggplot2::theme(legend.position = "bottom")
+    ggplot2::theme(
+      axis.ticks.y = ggplot2::element_blank(), axis.line.y = ggplot2::element_blank(),
+      strip.text = ggplot2::element_text(hjust = 0, size = 10)
+    )
 }

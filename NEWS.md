@@ -1,5 +1,9 @@
 # phynotype 0.6.4.9000
 
+* Plots answer a question. Each title asks it, and the subtitle answers it from the data where it can (for example, the largest and smallest cluster, the best-fitting cluster, or the feature that reassigns the most observations).
+* `plot()` for `ceterisparibus()` results now draws a cluster map by default: one bar per feature, colored by the cluster at each value, with the observed value, the exact borders, and a sentence giving the closest move. Bars are sorted from the easiest move, and the color fades near a border. The score curves remain available with `style = "profiles"`. `ceterisparibus()` returns the borders in a new `borders` component.
+* `plot()` for `limeexplain()` results now draws a tug of war: features that keep the observation in its cluster on the right, features that move it out on the left, with a trust grade from the local R2 (faded bars when weak). The signed bars remain available with `style = "bars"`.
+* `certainty()` returns a `cluster_certainty` data frame with a `plot()` method: each observation placed by its gap to the closest other cluster, with the borderline zone and counts per cluster.
 * New `switchpoints()` (with `print()` and `plot()` methods): for each observation and feature, the smallest change of that feature alone that moves the observation to another cluster, in original units and in SD, or no switch within the observed range.
 * New `certainty()`: for each observation, the closest alternative cluster and the gap between it and the assigned cluster, with a flag for borderline observations. The gap is the relative distance difference (posterior difference for GMM), so it does not depend on the score bandwidth.
 * `featureimportance()` returns `by_cluster`, the share of each cluster's observations reassigned when a feature is permuted; `plot(x, type = "cluster")` draws it.
