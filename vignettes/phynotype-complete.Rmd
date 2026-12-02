@@ -236,21 +236,31 @@ if (requireNamespace("clustMixType", quietly = TRUE)) {
 
 ## KMM (K-Mixed-Modes)
 
-KMM is `phynotype`'s native mixed-data algorithm. It starts from the
-k-prototypes distance
+KMM is `phynotype`'s native mixed-data algorithm. By default
+(`model = "latent"`) it is the latent-class version of k-prototypes: the
+parsimonious mixture `[pk, Ej, L, B]` of MIXMOD (Biernacki et al., 2006), in
+which numeric variables are Gaussian with a variance common to clusters and
+each categorical variable takes the cluster mode with probability
+$1 - \varepsilon_j$. Its classification EM is k-prototypes with weights
+learned from the data. KMM fits it by EM with k-means++ starts, treats missing
+values exactly (each observation's likelihood uses its observed values only),
+and returns posterior memberships with the log-likelihood, BIC and ICL, so the
+number of clusters can be chosen by BIC.
+
+The distance versions start from the k-prototypes distance
 $$
 D(x_i, p_g) = \sum_{j \in \mathcal{N}} (x_{ij} - \mu_{gj})^2
 + \lambda \sum_{j \in \mathcal{C}} I(x_{ij} \neq \nu_{gj}),
 $$
 on standardised numeric variables, with $\lambda \ge 0$ estimated, when not
 supplied, as the mean numeric variance over the mean Gini impurity of the
-categorical variables. By default (`weights = "adaptive"`) each term is also
+categorical variables. With `model = "adaptive"` each term is also
 weighted by how well the current partition separates that variable:
 $w_j = \{T_j / (W_j + T_j / 4)\}^{1/2}$, with $T_j$ the total and $W_j$ the
 pooled within-cluster dispersion, updated at every iteration. Informative
 variables count up to twice their base weight and noise variables less, with
-no change of units. KMM uses multiple random restarts, handles missing values
-by pairwise-available distances, and runs in C++. `weights = "fixed"` gives
+no change of units. They handle missing values by pairwise-available
+distances. Everything runs in C++. `model = "fixed"` gives
 the classical distance; `engine = "r"` reproduces results of phynotype 0.6.4
 and earlier.
 
@@ -262,7 +272,9 @@ fit_kmm <- cluster(iris_chr, method = "kmm", k = 3, seed = 1)
 fit_kmm
 summary(fit_kmm)
 prototypes(fit_kmm)
-fit_kmm$fitted_object$weights  # adaptive variable weights
+head(membership(fit_kmm))      # posterior probabilities
+fit_kmm$fitted_object$bic      # for choosing k
+sapply(2:5, function(k) cluster(iris_chr, method = "kmm", k = k, seed = 1)$fitted_object$bic)
 ```
 
 ---

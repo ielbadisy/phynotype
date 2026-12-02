@@ -84,15 +84,20 @@ and Raftery, 2002). Returns soft membership probabilities. Requires the
 \item{\code{"kproto"}}{K-prototypes for mixed numeric/categorical data (Huang,
 1998). Use \code{lambda} to control the numeric-vs-categorical trade-off.
 Requires the \code{clustMixType} package.}
-\item{\code{"kmm"}}{K-Mixed-Modes: a native mixed-data algorithm that
-minimizes a weighted prototype distance combining squared Euclidean and
-Hamming contributions controlled by \code{lambda}. By default
-(\code{weights = "adaptive"}), each variable is also weighted by how well the
-current partition separates it (total over pooled within-cluster
-dispersion, shrunk and damped, so a weight is at most twice its base);
-the final weights are returned in \code{fitted_object$weights}. Use
-\code{weights = "fixed"} for the classical distance and \code{engine = "r"} to
-reproduce results of phynotype 0.6.4 and earlier. Runs in C++.}
+\item{\code{"kmm"}}{K-Mixed-Modes: a native mixed-data algorithm. By default
+(\code{model = "latent"}) it fits the latent-class version of k-prototypes,
+the parsimonious mixture \verb{[pk, Ej, L, B]} of MIXMOD (Biernacki et al.,
+2006): Gaussian numeric variables with variances common to clusters and
+categorical variables that take the cluster mode with a probability
+learned per variable. It is fitted by EM (\code{algo = "EM"}, or \code{"CEM"}) with
+k-means++ starts, handles missing values exactly by dropping them from
+each likelihood term, and returns posterior memberships, the
+log-likelihood, BIC and ICL (\code{fitted_object$bic}), so \code{k} can be chosen by
+BIC. \code{model = "adaptive"} minimizes a prototype distance (squared
+Euclidean plus \code{lambda} times mismatches) with each variable weighted by
+how well the partition separates it; \code{model = "fixed"} gives the
+classical distance and \code{engine = "r"} reproduces results of phynotype
+0.6.4 and earlier. Runs in C++.}
 }
 }
 \section{Name clash with the survival package}{
