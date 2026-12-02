@@ -74,3 +74,13 @@ test_that("latent KMM Yeo-Johnson: likelihood with Jacobian, recovery under skew
   for (l in c(-1, 0, 0.5, 2, 3)) expect_equal(phynotype:::.kmm_yj_inv(phynotype:::.kmm_yj(v, l), l), v)
   expect_true(all(f$prototypes_original$num[, "a"] > 0))
 })
+
+test_that("distance KMM gives rows with no observed value the largest cluster", {
+  set.seed(3); x <- data.frame(a = c(rnorm(30), rnorm(20, 4)), g = factor(rep(c("u", "v"), c(30, 20))))
+  x[c(5, 40), ] <- NA
+  for (mo in c("adaptive", "fixed")) {
+    f <- kmm(x, 2, seed = 1, model = mo)
+    expect_length(f$cluster, 50)
+    expect_identical(f$cluster[c(5, 40)], rep(which.max(f$size[1:2] - tabulate(f$cluster[c(5, 40)], 2)), 2))
+  }
+})

@@ -144,6 +144,17 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
     if (base::missing(tol)) tol <- 1e-10
   }
   data <- .kmm_check_data(data)
+  # distance models: rows with no observed value have no distance; fit without them, then give them the
+  # largest cluster (the latent model gives such rows the mixing proportions)
+  empty <- rowSums(!is.na(data)) == 0
+  if (model != "latent" && any(empty) && !all(empty)) {
+    f <- kmm(data[!empty, , drop = FALSE], k, lambda = lambda, nstart = nstart, iter.max = iter.max, tol = tol,
+             scale_numeric = scale_numeric, center_num = center_num, missing = missing, seed = seed, model = model,
+             engine = engine)
+    cl <- integer(nrow(data)); cl[!empty] <- f$cluster; cl[empty] <- which.max(f$size)
+    f$cluster <- cl; f$size <- tabulate(cl, nbins = k); f$call <- match.call()
+    return(f)
+  }
   prep <- .kmm_prepare(data, scale_numeric = scale_numeric)
   n <- .kmm_n(prep$x_num, prep$x_cat)
   if (k > n) stop("`k` cannot exceed the number of observations.", call. = FALSE)
