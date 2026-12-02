@@ -16,7 +16,8 @@ test_that("cluster(method = 'kmm') fits mixed data and stores combined prototype
   expect_false(is.null(prototypes(fit)))
   expect_equal(nrow(prototypes(fit)), 2)
   expect_true(all(c("x", "group") %in% colnames(prototypes(fit))))
-  expect_true(fit$extras$lambda >= 0)
+  expect_true(is.finite(fit$extras$bic))
+  expect_true(cluster(mixed, method = "kmm", k = 2, seed = 1, model = "fixed")$extras$lambda >= 0)
 })
 
 test_that("cluster(method = 'kmm') recovers the two well-separated groups", {
@@ -37,7 +38,7 @@ test_that("validate_kmm_params rejects non-data-frame input and k exceeding n", 
   expect_error(cluster(mixed, method = "kmm", k = nrow(mixed) + 1), "cannot exceed")
 })
 
-test_that("predict.cluster_fit for kmm assigns new observations to nearest prototype", {
+test_that("predict.cluster_fit for kmm assigns new observations by posterior", {
   mixed <- mixed_kmm_data()
   fit <- cluster(mixed, method = "kmm", k = 2, seed = 1, nstart = 2)
 
@@ -45,7 +46,10 @@ test_that("predict.cluster_fit for kmm assigns new observations to nearest proto
   pred <- predict(fit, new_data)
 
   expect_s3_class(pred, "cluster_prediction")
-  expect_equal(pred$prediction_type, "nearest_prototype")
+  expect_equal(pred$prediction_type, "posterior")
+  expect_equal(unname(rowSums(pred$membership)), c(1, 1))
+  expect_equal(predict(cluster(mixed, method = "kmm", k = 2, seed = 1, model = "fixed"), new_data)$prediction_type,
+               "nearest_prototype")
   expect_equal(length(pred$clusters), 2)
   expect_false(identical(pred$clusters[1], pred$clusters[2]))
 })

@@ -16,12 +16,40 @@ test_that("adaptive KMM: predict() agrees with the fit and weights stay within t
   x <- data.frame(a = rnorm(n, 3 * y), noise = rnorm(n), g = factor(ifelse(runif(n) < 0.8, y, sample(3, n, TRUE))),
                   h = factor(sample(letters[1:2], n, TRUE)))
   x$a[sample(n, 10)] <- NA; x$g[sample(n, 10)] <- NA
-  f <- cluster(x, "kmm", k = 3, seed = 1)
+  f <- cluster(x, "kmm", k = 3, seed = 1, model = "adaptive")
   expect_identical(predict(f, x)$clusters, f$clusters)
   w <- f$fitted_object$weights
   expect_true(all(w$num >= sqrt(0.8) - 1e-12 & w$num <= 2 + 1e-12))  # [T / (W + T / 4)]^(1/2), 0 <= W <= T
   expect_gt(w$num[["a"]], w$num[["noise"]]); expect_gt(w$cat[["g"]], w$cat[["h"]])
-  fx <- cluster(x, "kmm", k = 3, seed = 1, weights = "fixed")
+  fx <- cluster(x, "kmm", k = 3, seed = 1, model = "fixed")
   expect_gt(mclust::adjustedRandIndex(f$clusters, y), mclust::adjustedRandIndex(fx$clusters, y))
-  expect_identical(cluster(x, "kmm", k = 3, seed = 1)$clusters, f$clusters)
+  expect_identical(cluster(x, "kmm", k = 3, seed = 1, model = "adaptive")$clusters, f$clusters)
+})
+
+test_that("latent KMM: MIXMOD likelihood, BIC, posteriors, missing values", {
+  set.seed(4); n <- 200; y <- rep(1:2, each = 100)
+  x <- data.frame(a = rnorm(n, 2 * y), b = rnorm(n) * 10 + 50, g = factor(ifelse(runif(n) < 0.8, y, 3 - y)),
+                  h = factor(sample(letters[1:3], n, TRUE)))
+  f <- kmm(x, 2, seed = 1)
+  th <- f$parameters
+  # log-likelihood recomputed by hand on the original scale
+  mu <- sweep(sweep(th$mu, 2, f$num_scale, "*"), 2, f$num_center, "+")
+  lev <- f$factor_levels; L <- lengths(lev)
+  dens <- vapply(1:2, function(g) {
+    th$pi[g] * dnorm(x$a, mu[g, 1], sqrt(th$sigma2[1])) * dnorm(x$b, mu[g, 2], sqrt(th$sigma2[2])) *
+      vapply(seq_len(n), function(i) prod(vapply(c("g", "h"), function(v) {
+        e <- th$eps[[v]]; if (as.integer(x[[v]][i]) == th$modes[g, match(v, c("g", "h"))]) 1 - e else e / (L[[v]] - 1)
+      }, 0)), 0)
+  }, numeric(n))
+  expect_equal(f$loglik, sum(log(rowSums(dens))), tolerance = 1e-6)
+  expect_equal(f$bic, -2 * f$loglik + (1 + 2 * 2 + 2 + 2) * log(n))
+  expect_equal(unname(f$posterior), unname(dens / rowSums(dens)), tolerance = 1e-6)
+  expect_gt(mclust::adjustedRandIndex(f$cluster, y), 0.5)  # Rmixmod reaches the same 0.61 here
+  # missing values: dropped from the likelihood; an empty row gets the mixing proportions
+  x2 <- x; x2[1, ] <- NA; x2$a[2:40] <- NA; x2$g[41:80] <- NA
+  f2 <- cluster(x2, "kmm", k = 2, seed = 1)
+  expect_equal(unname(f2$membership[1, ]), f2$fitted_object$parameters$pi)
+  expect_identical(predict(f2, x2)$clusters, f2$clusters)
+  expect_equal(unname(predict(f2, x2)$membership), unname(f2$membership), tolerance = 1e-10)
+  expect_identical(certainty(f2)$basis[1], "membership")
 })

@@ -15,7 +15,24 @@ validate_kmm_params <- function(data, params) {
 
 #' Fit the KMM algorithm
 #'
-#' KMM is a mixed-data clustering algorithm that minimizes a weighted
+#' By default (`model = "latent"`), KMM is the latent-class version of
+#' k-prototypes: the parsimonious mixture of Biernacki et al. (2006), model
+#' `[pk, Ej, L, B]` of MIXMOD, fitted by EM (`algo = "EM"`) or classification EM
+#' (`algo = "CEM"`). In cluster \eqn{g}, numeric variable \eqn{j} is
+#' \eqn{N(\mu_{gj}, \sigma_j^2)}, with the variance common to clusters, and
+#' categorical variable \eqn{j} equals the cluster mode \eqn{\nu_{gj}} with
+#' probability \eqn{1 - \varepsilon_j} and each of its \eqn{L_j - 1} other
+#' levels with probability \eqn{\varepsilon_j / (L_j - 1)}; the proportions
+#' \eqn{\pi_g} are free. Classification EM of this model is k-prototypes with
+#' learned weights \eqn{1/\sigma_j^2} and
+#' \eqn{\log\{(1 - \varepsilon_j)(L_j - 1)/\varepsilon_j\}}. Missing values
+#' (assumed missing at random) drop out of each observation's likelihood, the
+#' exact marginal likelihood under conditional independence; a row with no
+#' observed value gets the proportions as posterior. Starts are k-means++
+#' seedings. The fit returns posterior probabilities, parameters,
+#' log-likelihood, BIC and ICL.
+#'
+#' The distance versions (`model = "adaptive"` or `"fixed"`) minimize a weighted
 #' prototype distance combining squared Euclidean distance on numeric variables
 #' and mismatch counts on categorical variables:
 #'
@@ -32,6 +49,10 @@ validate_kmm_params <- function(data, params) {
 #' (variance, or Gini impurity for categorical variables), updated at every
 #' iteration; starts are compared by \eqn{\sum_j \log\{(W_j + 0.25 T_j) / T_j\}}.
 #'
+#' @references Biernacki, C., Celeux, G., Govaert, G. and Langrognet, F. (2006).
+#'   Model-based cluster and discriminant analysis with the MIXMOD software.
+#'   Computational Statistics and Data Analysis, 51(2), 587-600.
+#'
 #' @param data Mixed-type data frame.
 #' @param params Method parameters.
 #' @keywords internal
@@ -47,14 +68,15 @@ fit_kmm <- function(data, params) {
     center_num = if (is.null(params$center_num)) "mean" else params$center_num,
     missing = if (is.null(params$missing)) "pairwise" else params$missing,
     seed = params$seed,
-    weights = if (is.null(params$weights)) "adaptive" else params$weights,
+    model = if (is.null(params$model)) "latent" else params$model,
+    algo = if (is.null(params$algo)) "EM" else params$algo,
     engine = if (is.null(params$engine)) "cpp" else params$engine
   )
 
   list(
     clusters = fit$cluster,
     n_clusters = fit$k,
-    membership = NULL,
+    membership = fit$posterior,
     centers = NULL,
     prototypes = .kmm_combined_prototypes(fit$prototypes_original),
     distance_info = list(metric = "kmm", lambda = fit$lambda),
@@ -64,7 +86,8 @@ fit_kmm <- function(data, params) {
       iterations = fit$iterations,
       within_components = fit$within_components,
       lambda = fit$lambda,
-      prototypes = fit$prototypes
+      prototypes = fit$prototypes,
+      loglik = fit$loglik, bic = fit$bic, icl = fit$icl
     )
   )
 }
@@ -83,7 +106,15 @@ predict_kmm <- function(object, new_data, ...) {
                        scale_numeric = if (is.null(f$scale_numeric)) TRUE else f$scale_numeric,
                        num_center = f$num_center, num_scale = f$num_scale, factor_levels = f$factor_levels)
   lev <- lapply(prep$x_cat, levels)
-  m <- .kmm_mats(prep$x_num, prep$x_cat, lev); pr <- .kmm_proto_codes(f$prototypes, lev)
+  m <- .kmm_mats(prep$x_num, prep$x_cat, lev)
+  if (identical(f$model, "latent")) {
+    th <- f$parameters
+    post <- .kmm_latent_post_cpp(m$num, m$cat, m$nlev, m$n, th$mu, th$s2, th$modes, th$eps, th$pi)
+    colnames(post) <- paste0("cluster_", seq_len(f$k))
+    return(new_cluster_prediction(clusters = max.col(post, ties.method = "first"), membership = post,
+                                  distances = NULL, method = object$method, prediction_type = "posterior"))
+  }
+  pr <- .kmm_proto_codes(f$prototypes, lev)
   d <- if (identical(f$engine, "cpp")) {
     .kmm_wdist_cpp(m$num, m$cat, pr$num, pr$cat, m$n, f$k, f$weights$num, f$weights$cat)
   } else .kmm_dist(m, pr, f$lambda, f$missing)
@@ -93,13 +124,18 @@ predict_kmm <- function(object, new_data, ...) {
 
 kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-6, scale_numeric = TRUE,
                 center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL,
-                weights = c("adaptive", "fixed"), engine = c("cpp", "r")) {
+                model = c("latent", "adaptive", "fixed"), algo = c("EM", "CEM"), engine = c("cpp", "r")) {
   center_num <- match.arg(center_num)
   missing <- match.arg(missing)
-  weights <- match.arg(weights); engine <- match.arg(engine)
-  # the R engine (the implementation of phynotype <= 0.6.4) and median/trimmed centres use fixed weights
+  model <- match.arg(model); algo <- match.arg(algo); engine <- match.arg(engine)
+  # the R engine (the implementation of phynotype <= 0.6.4) and median/trimmed centres use the fixed distance
   if (center_num != "mean") engine <- "r"
-  if (engine == "r") weights <- "fixed"
+  if (engine == "r") model <- "fixed"
+  if (model == "latent") {
+    scale_numeric <- TRUE  # EM starts from unit variances; the likelihood is reported on the original scale
+    if (base::missing(iter.max)) iter.max <- 500
+    if (base::missing(tol)) tol <- 1e-10
+  }
   data <- .kmm_check_data(data)
   prep <- .kmm_prepare(data, scale_numeric = scale_numeric)
   n <- .kmm_n(prep$x_num, prep$x_cat)
@@ -114,32 +150,71 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
   }
   if (!is.null(seed)) set.seed(seed)
   m <- .kmm_mats(prep$x_num, prep$x_cat, lev)
-  w <- list(num = rep(1, length(prep$num_vars)), cat = rep(lambda, length(lev)))
-  if (engine == "cpp") {
-    best <- .kmm_fit_cpp(m$num, m$cat, m$nlev, w$cat, n, as.integer(k), as.integer(nstart), as.integer(iter.max), tol,
-                         weights == "adaptive", KMM_SHRINK, KMM_POWER)
-    best$size <- tabulate(best$cluster, nbins = k)
-    if (weights != "fixed") w <- best$weights
+  base <- list(k = as.integer(k), num_vars = prep$num_vars, cat_vars = prep$cat_vars, scale_numeric = scale_numeric,
+               num_center = prep$num_center, num_scale = prep$num_scale, factor_levels = lev,
+               center_num = center_num, missing = missing, engine = engine, model = model)
+  if (model == "latent") {
+    out <- c(.kmm_latent(m, n, as.integer(k), as.integer(nstart), algo, as.integer(iter.max), tol, prep, lev, lambda),
+             base)
   } else {
-    best <- NULL
-    for (s in seq_len(as.integer(nstart))) {
-      fit_s <- kmm_single_start(m, n, as.integer(k), lambda, as.integer(iter.max), tol, center_num, missing)
-      if (is.null(best) || fit_s$objective < best$objective) best <- fit_s
+    w <- list(num = rep(1, length(prep$num_vars)), cat = rep(lambda, length(lev)))
+    if (engine == "cpp") {
+      best <- .kmm_fit_cpp(m$num, m$cat, m$nlev, w$cat, n, as.integer(k), as.integer(nstart), as.integer(iter.max),
+                           tol, model == "adaptive", KMM_SHRINK, KMM_POWER)
+      best$size <- tabulate(best$cluster, nbins = k)
+      if (model == "adaptive") w <- best$weights
+    } else {
+      best <- NULL
+      for (s in seq_len(as.integer(nstart))) {
+        fit_s <- kmm_single_start(m, n, as.integer(k), lambda, as.integer(iter.max), tol, center_num, missing)
+        if (is.null(best) || fit_s$objective < best$objective) best <- fit_s
+      }
     }
+    out <- c(best[c("cluster", "size")], list(lambda = lambda), best[c("objective", "iterations")],
+             list(prototypes = .kmm_proto_labels(best$prototypes, lev, prep$num_vars, prep$cat_vars),
+                  within_components = .kmm_within_components(m, best$cluster, best$prototypes, lambda),
+                  weights = list(num = stats::setNames(w$num, prep$num_vars), cat = stats::setNames(w$cat, prep$cat_vars))),
+             base)
   }
-  out <- c(best[c("cluster", "size")], list(k = as.integer(k), lambda = lambda), best[c("objective", "iterations")],
-           list(prototypes = .kmm_proto_labels(best$prototypes, lev, prep$num_vars, prep$cat_vars),
-                within_components = .kmm_within_components(m, best$cluster, best$prototypes, lambda),
-                num_vars = prep$num_vars, cat_vars = prep$cat_vars,
-                scale_numeric = scale_numeric, num_center = prep$num_center, num_scale = prep$num_scale,
-                factor_levels = lev, center_num = center_num, missing = missing, engine = engine,
-                weight_type = weights, weights = list(num = stats::setNames(w$num, prep$num_vars),
-                                                      cat = stats::setNames(w$cat, prep$cat_vars))))
   out$prototypes_original <- .kmm_prototypes_original_scale(out$prototypes, prep$num_center, prep$num_scale,
                                                             scale_numeric)
   out$call <- match.call()
   class(out) <- "kmm"
   out
+}
+
+# k-means++ seeds with the fixed KMM distance: first row at random, each next row with probability
+# proportional to its distance to the nearest seed; distinct, spread-out seeds keep EM from starting
+# with identical components (which it cannot separate)
+.kmm_pp_rows <- function(m, n, k, lambda) {
+  r <- sample.int(n, 1L); dmin <- rep(Inf, n)
+  while (length(r) < k) {
+    s <- r[length(r)]
+    d <- .kmm_dist(m, list(num = m$num[s, , drop = FALSE], cat = m$cat[s, , drop = FALSE]), lambda)[, 1]
+    dmin <- pmin(dmin, d); w <- ifelse(is.finite(dmin), dmin, 0); w[r] <- 0
+    r <- c(r, if (sum(w) > 0) sample.int(n, 1L, prob = w) else sample(setdiff(seq_len(n), r), 1L))
+  }
+  r
+}
+
+# Latent KMM fit: EM (or classification EM) of the MIXMOD model [pk, eps_j, lambda B] from nstart
+# k-means++ seedings. Log-likelihood on the original numeric scale (Jacobian of the standardisation added);
+# BIC and ICL count (k - 1) proportions, k p means, p variances and q dispersions.
+.kmm_latent <- function(m, n, k, nstart, algo, iter.max, tol, prep, lev, lambda) {
+  init <- matrix(t(replicate(nstart, .kmm_pp_rows(m, n, k, lambda))) - 1L, nstart)
+  r <- .kmm_latent_cpp(m$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol)
+  p <- ncol(m$num); q <- ncol(m$cat); sc <- prep$num_scale
+  ll <- r$loglik - if (p) sum(colSums(!is.na(m$num)) * log(sc)) else 0
+  npar <- (k - 1) + k * p + p + q
+  t <- r$posterior; ent <- -sum(t[t > 0] * log(t[t > 0]))
+  cl <- max.col(t, ties.method = "first")
+  dimnames(t) <- list(NULL, paste0("cluster_", seq_len(k)))
+  list(cluster = cl, size = tabulate(cl, nbins = k), lambda = NA_real_, objective = -ll, iterations = r$iterations,
+       prototypes = .kmm_proto_labels(list(num = r$mu, cat = r$modes), lev, prep$num_vars, prep$cat_vars),
+       within_components = NULL, posterior = t, algo = algo,
+       parameters = list(pi = r$pi, mu = r$mu, s2 = r$s2, modes = r$modes, eps = stats::setNames(r$eps, prep$cat_vars),
+                         sigma2 = stats::setNames(r$s2 * if (p) sc^2 else numeric(0), prep$num_vars)),
+       loglik = ll, npar = npar, bic = -2 * ll + npar * log(n), icl = -2 * ll + npar * log(n) + 2 * ent)
 }
 
 # Adaptive weights: [total / (pooled within + KMM_SHRINK x total)]^KMM_POWER per variable, so a weight is at

@@ -2,6 +2,8 @@
 // The arithmetic follows the pure R implementation it replaces (long double sums as in
 // sum(), two-pass mean as in mean(), mode ties as in table() on a factor), so results are identical.
 #include <Rcpp.h>
+#include <algorithm>
+#include <cmath>
 using namespace Rcpp;
 
 // Distance of each row to each prototype: squared Euclidean on numeric columns plus
@@ -292,3 +294,140 @@ NumericMatrix kmm_wdist_cpp(NumericMatrix xn, IntegerMatrix xc, NumericMatrix pn
   return d;
 }
 
+
+// ---- Latent KMM (model = "latent") --------------------------------------------------------------
+// EM / classification EM for the parsimonious mixed-data mixture of MIXMOD, model [pk, eps_j, lambda B]
+// (Biernacki et al. 2006): numeric x_j | k ~ N(mu_kj, s2_j), variance common to clusters; categorical
+// x_j | k equals the mode a_kj w.p. 1 - eps_j and any other level w.p. eps_j / (L_j - 1). Missing values
+// (MAR) drop out of each observation's likelihood, the exact marginal likelihood under conditional
+// independence; a row with nothing observed gets the mixing proportions.
+struct Latent {
+  const double* xn; const int* xc; int n, p, q, k; const int* nlev;
+  std::vector<double> mu, s2, eps, pi; std::vector<int> a;
+  Latent(const NumericMatrix& x, const IntegerMatrix& z, const IntegerVector& L, int n_, int k_)
+    : xn(x.begin()), xc(z.begin()), n(n_), p(x.ncol()), q(z.ncol()), k(k_), nlev(L.begin()),
+      mu((size_t) k_ * x.ncol()), s2(x.ncol()), eps(z.ncol()), pi(k_), a((size_t) k_ * z.ncol()) {}
+  double X(int i, int j) const { return xn[i + (size_t) j * n]; }
+  int Z(int i, int j) const { return xc[i + (size_t) j * n]; }
+  // log pi_g + log f_g(x_i) for every i, g into lp (n x k, row-major)
+  void logdens(std::vector<double>& lp) const {
+    const double L2PI = std::log(2 * M_PI);
+    std::vector<double> lgn(p), l1(q), l0(q);
+    for (int j = 0; j < p; ++j) lgn[j] = -0.5 * (L2PI + std::log(s2[j]));
+    for (int j = 0; j < q; ++j) { l1[j] = std::log1p(-eps[j]); l0[j] = nlev[j] > 1 ? std::log(eps[j] / (nlev[j] - 1)) : 0.0; }
+    for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) {
+      double v = std::log(pi[g]);
+      for (int j = 0; j < p; ++j) { double x = X(i, j); if (ISNAN(x)) continue;
+        double d = x - mu[(size_t) g * p + j]; v += lgn[j] - 0.5 * d * d / s2[j]; }
+      for (int j = 0; j < q; ++j) { int z = Z(i, j); if (z == NA_INTEGER) continue;
+        v += z == a[(size_t) g * q + j] ? l1[j] : l0[j]; }
+      lp[(size_t) i * k + g] = v;
+    }
+  }
+};
+
+// posteriors t (n x k, row-major) from log densities; returns the (classification) log-likelihood
+static double estep(const std::vector<double>& lp, int n, int k, bool cem, std::vector<double>& t) {
+  double ll = 0.0;
+  for (int i = 0; i < n; ++i) {
+    const double* v = lp.data() + (size_t) i * k;
+    int arg = 0; for (int g = 1; g < k; ++g) if (v[g] > v[arg]) arg = g;
+    if (cem) { for (int g = 0; g < k; ++g) t[(size_t) i * k + g] = g == arg; ll += v[arg]; continue; }
+    double sm = 0.0; for (int g = 0; g < k; ++g) sm += std::exp(v[g] - v[arg]);
+    for (int g = 0; g < k; ++g) t[(size_t) i * k + g] = std::exp(v[g] - v[arg]) / sm;
+    ll += v[arg] + std::log(sm);
+  }
+  return ll;
+}
+
+// nstart runs from the rows in `init` (nstart x k, 0-based) as initial centres; numeric data standardised
+// in R (initial variances 1). Stops when the relative change of the log-likelihood is below tol.
+// [[Rcpp::export(name = ".kmm_latent_cpp")]]
+List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int n, int k, IntegerMatrix init,
+                    bool cem, int max_iter, double tol) {
+  Latent M(xn, xc, nlev, n, k);
+  const int p = M.p, q = M.q;
+  std::vector<double> cmean(p, 0.0); std::vector<int> nobs_n(p, 0), nobs_c(q, 0), cmode(q, 1);
+  for (int j = 0; j < p; ++j) {
+    for (int i = 0; i < n; ++i) if (!ISNAN(M.X(i, j))) { cmean[j] += M.X(i, j); ++nobs_n[j]; }
+    if (nobs_n[j]) cmean[j] /= nobs_n[j];
+  }
+  for (int j = 0; j < q; ++j) {
+    std::vector<int> c(nlev[j], 0);
+    for (int i = 0; i < n; ++i) if (M.Z(i, j) != NA_INTEGER) { ++c[M.Z(i, j) - 1]; ++nobs_c[j]; }
+    cmode[j] = 1 + (int) (std::max_element(c.begin(), c.end()) - c.begin());
+  }
+  std::vector<double> lp((size_t) n * k), t((size_t) n * k);
+  double best = R_NegInf; List out;
+  for (int s = 0; s < init.nrow(); ++s) {
+    for (int g = 0; g < k; ++g) {
+      int r = init(s, g);
+      for (int j = 0; j < p; ++j) M.mu[(size_t) g * p + j] = ISNAN(M.X(r, j)) ? cmean[j] : M.X(r, j);
+      for (int j = 0; j < q; ++j) M.a[(size_t) g * q + j] = M.Z(r, j) == NA_INTEGER ? cmode[j] : M.Z(r, j);
+      M.pi[g] = 1.0 / k;
+    }
+    std::fill(M.s2.begin(), M.s2.end(), 1.0);
+    for (int j = 0; j < q; ++j) M.eps[j] = 0.5 * (nlev[j] - 1.0) / nlev[j];
+    double ll = R_NegInf, old = R_NegInf; int it;
+    for (it = 1; it <= max_iter; ++it) {
+      M.logdens(lp);
+      ll = estep(lp, n, k, cem, t);
+      if (std::fabs(ll - old) < tol * std::fabs(ll)) break;
+      old = ll;
+      std::vector<double> nk(k, 0.0);                      // M-step, all closed form
+      for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) nk[g] += t[(size_t) i * k + g];
+      for (int g = 0; g < k; ++g) M.pi[g] = std::max(nk[g] / n, 1e-12);
+      for (int j = 0; j < p; ++j) {
+        std::vector<double> sw(k, 0.0), sx(k, 0.0);
+        for (int i = 0; i < n; ++i) { double x = M.X(i, j); if (ISNAN(x)) continue;
+          for (int g = 0; g < k; ++g) { double w = t[(size_t) i * k + g]; sw[g] += w; sx[g] += w * x; } }
+        for (int g = 0; g < k; ++g) if (sw[g] > 0) M.mu[(size_t) g * p + j] = sx[g] / sw[g];
+        double ss = 0.0;
+        for (int i = 0; i < n; ++i) { double x = M.X(i, j); if (ISNAN(x)) continue;
+          for (int g = 0; g < k; ++g) { double d = x - M.mu[(size_t) g * p + j]; ss += t[(size_t) i * k + g] * d * d; } }
+        M.s2[j] = std::max(nobs_n[j] ? ss / nobs_n[j] : 1.0, 1e-8);
+      }
+      for (int j = 0; j < q; ++j) {
+        const int L = nlev[j];
+        std::vector<double> c((size_t) k * L, 0.0);
+        for (int i = 0; i < n; ++i) { int z = M.Z(i, j); if (z == NA_INTEGER) continue;
+          for (int g = 0; g < k; ++g) c[(size_t) g * L + z - 1] += t[(size_t) i * k + g]; }
+        double agree = 0.0;
+        for (int g = 0; g < k; ++g) {
+          int b = 0; for (int h = 1; h < L; ++h) if (c[(size_t) g * L + h] > c[(size_t) g * L + b]) b = h;
+          M.a[(size_t) g * q + j] = b + 1; agree += c[(size_t) g * L + b];
+        }
+        double e = nobs_c[j] ? 1.0 - agree / nobs_c[j] : 0.5;
+        M.eps[j] = L > 1 ? std::min(std::max(e, 1e-8), (L - 1.0) / L) : 0.5;
+      }
+    }
+    if (it > max_iter) it = max_iter;
+    if (ll > best) {
+      best = ll;
+      NumericMatrix T(n, k), MU(k, p); IntegerMatrix A(k, q);
+      for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) T(i, g) = t[(size_t) i * k + g];
+      for (int g = 0; g < k; ++g) { for (int j = 0; j < p; ++j) MU(g, j) = M.mu[(size_t) g * p + j];
+                                    for (int j = 0; j < q; ++j) A(g, j) = M.a[(size_t) g * q + j]; }
+      out = List::create(_["posterior"] = T, _["pi"] = NumericVector(M.pi.begin(), M.pi.end()), _["mu"] = MU,
+                         _["s2"] = NumericVector(M.s2.begin(), M.s2.end()), _["modes"] = A,
+                         _["eps"] = NumericVector(M.eps.begin(), M.eps.end()), _["loglik"] = ll, _["iterations"] = it);
+    }
+  }
+  return out;
+}
+
+// Posterior probabilities of new observations under fitted latent KMM parameters (standardised scale)
+// [[Rcpp::export(name = ".kmm_latent_post_cpp")]]
+NumericMatrix kmm_latent_post_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int n, NumericMatrix mu,
+                                  NumericVector s2, IntegerMatrix modes, NumericVector eps, NumericVector pi) {
+  const int k = pi.size();
+  Latent M(xn, xc, nlev, n, k);
+  for (int g = 0; g < k; ++g) { for (int j = 0; j < M.p; ++j) M.mu[(size_t) g * M.p + j] = mu(g, j);
+                                for (int j = 0; j < M.q; ++j) M.a[(size_t) g * M.q + j] = modes(g, j); M.pi[g] = pi[g]; }
+  M.s2.assign(s2.begin(), s2.end()); M.eps.assign(eps.begin(), eps.end());
+  std::vector<double> lp((size_t) n * k), t((size_t) n * k);
+  M.logdens(lp); estep(lp, n, k, false, t);
+  NumericMatrix T(n, k);
+  for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) T(i, g) = t[(size_t) i * k + g];
+  return T;
+}

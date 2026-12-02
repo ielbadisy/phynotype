@@ -12,11 +12,28 @@ fit_kmm(data, params)
 \item{params}{Method parameters.}
 }
 \description{
-KMM is a mixed-data clustering algorithm that minimizes a weighted
-prototype distance combining squared Euclidean distance on numeric variables
-and mismatch counts on categorical variables:
+By default (\code{model = "latent"}), KMM is the latent-class version of
+k-prototypes: the parsimonious mixture of Biernacki et al. (2006), model
+\verb{[pk, Ej, L, B]} of MIXMOD, fitted by EM (\code{algo = "EM"}) or classification EM
+(\code{algo = "CEM"}). In cluster \eqn{g}, numeric variable \eqn{j} is
+\eqn{N(\mu_{gj}, \sigma_j^2)}, with the variance common to clusters, and
+categorical variable \eqn{j} equals the cluster mode \eqn{\nu_{gj}} with
+probability \eqn{1 - \varepsilon_j} and each of its \eqn{L_j - 1} other
+levels with probability \eqn{\varepsilon_j / (L_j - 1)}; the proportions
+\eqn{\pi_g} are free. Classification EM of this model is k-prototypes with
+learned weights \eqn{1/\sigma_j^2} and
+\eqn{\log\{(1 - \varepsilon_j)(L_j - 1)/\varepsilon_j\}}. Missing values
+(assumed missing at random) drop out of each observation's likelihood, the
+exact marginal likelihood under conditional independence; a row with no
+observed value gets the proportions as posterior. Starts are k-means++
+seedings. The fit returns posterior probabilities, parameters,
+log-likelihood, BIC and ICL.
 }
 \details{
+The distance versions (\code{model = "adaptive"} or \code{"fixed"}) minimize a weighted
+prototype distance combining squared Euclidean distance on numeric variables
+and mismatch counts on categorical variables:
+
 \deqn{
 D(x_i, p_g) = \sum_{j \in \mathcal{N}} (x_{ij} - \mu_{gj})^2 +
 \lambda \sum_{j \in \mathcal{C}} I(x_{ij} \neq \nu_{gj}),
@@ -29,5 +46,10 @@ mismatch is further multiplied by a per-variable weight
 and \eqn{W_j} the pooled within-cluster dispersion of variable \eqn{j}
 (variance, or Gini impurity for categorical variables), updated at every
 iteration; starts are compared by \eqn{\sum_j \log\{(W_j + 0.25 T_j) / T_j\}}.
+}
+\references{
+Biernacki, C., Celeux, G., Govaert, G. and Langrognet, F. (2006).
+Model-based cluster and discriminant analysis with the MIXMOD software.
+Computational Statistics and Data Analysis, 51(2), 587-600.
 }
 \keyword{internal}
