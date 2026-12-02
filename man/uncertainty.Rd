@@ -15,7 +15,8 @@ uncertainty(
 )
 }
 \arguments{
-\item{x}{A \code{cluster_fit} from \code{\link[=cluster]{cluster()}}, fitted on row-by-feature data.}
+\item{x}{A \code{cluster_fit} from \code{\link[=cluster]{cluster()}}, fitted on row-by-feature data, or
+a \code{metacluster_fit} from \code{\link[=metacluster]{metacluster()}}.}
 
 \item{n_boot}{Number of resamples. Use at least 1000 for published intervals.}
 
@@ -88,7 +89,13 @@ from the full-data estimate are multiplied by \eqn{\sqrt{m / (n - m)}}, so
 that for means and proportions the width matches the bootstrap one.
 
 The number of clusters stays fixed: the results describe sampling
-uncertainty given \code{k}, not the choice of \code{k} (see \code{\link[=metacluster]{metacluster()}} for that).
+uncertainty given \code{k}, not the choice of \code{k}.
+
+For a \code{\link[=metacluster]{metacluster()}} fit, each resample reruns the whole ensemble with the
+same settings and cuts the consensus tree at the original number of
+clusters. The consensus has no prediction rule, so \eqn{p_{ik}} is computed
+over the resamples that contain observation \eqn{i} (about 63\% of them with
+the bootstrap). Each resample refits every candidate, so this is slower.
 Fits on a distance object are not supported, because prediction needs the
 features.
 }

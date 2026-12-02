@@ -150,6 +150,14 @@ metric_basis <- function(data, data_info) {
   if (identical(data_info$input_type, "matrix")) restore_preprocessed_matrix(data, data_info) else data
 }
 
+fill_metric_metadata <- function(metrics_table) {
+  miss <- is.na(metrics_table$scale)
+  meta <- metric_metadata(metrics_table$metric[miss])
+  metrics_table$scale[miss] <- meta$scale
+  metrics_table$direction[miss] <- meta$direction
+  metrics_table
+}
+
 append_metric_row <- function(metrics_table, metric, value, scale = NA_character_, direction = NA_character_) {
   metrics_table[nrow(metrics_table) + 1L, ] <- list(metric, value, scale, direction)
   metrics_table
@@ -205,11 +213,7 @@ validate.cluster_fit <- function(x, ..., truth = NULL, metrics = NULL, n_boot = 
   if (!is.null(metrics)) {
     metrics_table <- metrics_table[metrics_table$metric %in% metrics, , drop = FALSE]
   }
-  if (!all(c("scale", "direction") %in% names(metrics_table))) {
-    extra_meta <- metric_metadata(metrics_table$metric[is.na(metrics_table$scale)])
-    metrics_table$scale[is.na(metrics_table$scale)] <- extra_meta$scale
-    metrics_table$direction[is.na(metrics_table$direction)] <- extra_meta$direction
-  }
+  metrics_table <- fill_metric_metadata(metrics_table)
   new_cluster_validation(
     metrics_table = round_results(metrics_table),
     per_cluster_table = round_results(compute_per_cluster_silhouette(metric_data, x$clusters)),
@@ -255,11 +259,7 @@ validate.metacluster_fit <- function(x, ..., truth = NULL, metrics = NULL, n_boo
   if (!is.null(metrics)) {
     metrics_table <- metrics_table[metrics_table$metric %in% metrics, , drop = FALSE]
   }
-  if (!all(c("scale", "direction") %in% names(metrics_table))) {
-    extra_meta <- metric_metadata(metrics_table$metric[is.na(metrics_table$scale)])
-    metrics_table$scale[is.na(metrics_table$scale)] <- extra_meta$scale
-    metrics_table$direction[is.na(metrics_table$direction)] <- extra_meta$direction
-  }
+  metrics_table <- fill_metric_metadata(metrics_table)
   new_cluster_validation(
     metrics_table = round_results(metrics_table),
     per_cluster_table = round_results(compute_per_cluster_silhouette(metric_data, x$final_clusters)),

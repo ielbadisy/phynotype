@@ -71,3 +71,18 @@ test_that("uncertainty plots render with question titles", {
   expect_match(plot(u, type = "stability")$labels$subtitle, sprintf("^Least stable: cluster %s \\(%.2f", w$cluster, w$jaccard))
   expect_equal(plot(u, type = "profiles")$labels$title, "How precisely do we know each cluster's profile?")
 })
+
+test_that("uncertainty() supports metacluster fits", {
+  mf <- metacluster(iris[, 1:4], methods = c("kmeans", "pam"), k = 2:4, seed = 1)
+  u <- uncertainty(mf, n_boot = 15, seed = 1)
+  expect_s3_class(u, "cluster_uncertainty")
+  expect_equal(u$clusters$cluster, as.character(sort(unique(mf$final_clusters))))
+  expect_equal(u$clusters$size, as.vector(table(mf$final_clusters)) / 150)
+  drawn <- !is.na(u$allocation$p_cluster)
+  expect_gt(mean(drawn), 0.95)
+  expect_equal(unname(rowSums(u$membership[drawn, , drop = FALSE])), rep(1, sum(drawn)))
+  expect_true(all(u$clusters$jaccard > 0.5))
+  expect_identical(uncertainty(mf, n_boot = 15, seed = 1), u)
+  pdf(NULL); on.exit(dev.off())
+  for (t in c("allocation", "stability", "profiles")) expect_no_warning(print(plot(u, type = t)))
+})
