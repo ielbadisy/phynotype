@@ -91,3 +91,204 @@ List kmm_update_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector cl, int k,
   }
   return List::create(_["num"] = pn, _["cat"] = pc);
 }
+
+// ---- Full Lloyd loop (engine = "cpp") -------------------------------------------------------
+// Numeric column j costs wn[j] * squared difference; a categorical mismatch on column j costs wc[j].
+// Missing components are skipped and the distance is rescaled by total weight / observed weight.
+struct Mix {
+  const double* xnp; const int* xcp; int n, p, q;   // raw column-major data: no proxy cost in inner loops
+  double X(int i, int j) const { return xnp[i + (size_t) j * n]; }
+  int Z(int i, int j) const { return xcp[i + (size_t) j * n]; }
+  std::vector<double> wn, wc; double wtot;
+  bool complete;
+  Mix(const NumericMatrix& a, const IntegerMatrix& b, int n_)
+    : xnp(a.begin()), xcp(b.begin()), n(n_), p(a.ncol()), q(b.ncol()) {
+    complete = true;
+    for (int j = 0; j < p && complete; ++j) for (int i = 0; i < n; ++i) if (ISNAN(X(i, j))) { complete = false; break; }
+    for (int j = 0; j < q && complete; ++j) for (int i = 0; i < n; ++i) if (Z(i, j) == NA_INTEGER) { complete = false; break; }
+  }
+  // Complete data (so complete prototypes): no rescaling; stops once the distance exceeds `bound`, which
+  // cannot change the nearest prototype or a tie since the sum only grows
+  double to_proto_fast(int i, const std::vector<double>& pn, const std::vector<int>& pc, int g, double bound) const {
+    double d = 0.0;
+    const double* m = pn.data() + (size_t) g * p;
+    for (int j = 0; j < p; ++j) { double t = X(i, j) - m[j]; d += wn[j] * t * t; }
+    if (d > bound) return d;
+    const int* c = pc.data() + (size_t) g * q;
+    for (int j = 0; j < q; ++j) if (Z(i, j) != c[j]) d += wc[j];
+    return d;
+  }
+  void set_w(const std::vector<double>& a, const std::vector<double>& b) {
+    wn = a; wc = b; wtot = 0.0;
+    for (double v : wn) wtot += v;
+    for (double v : wc) wtot += v;
+  }
+  double to_proto(int i, const std::vector<double>& pn, const std::vector<int>& pc, int g) const {
+    double d = 0.0, obs = 0.0;
+    for (int j = 0; j < p; ++j) {
+      double x = X(i, j), m = pn[(size_t) g * p + j];
+      if (ISNAN(x) || ISNAN(m)) continue;
+      d += wn[j] * (x - m) * (x - m); obs += wn[j];
+    }
+    for (int j = 0; j < q; ++j) {
+      int z = Z(i, j), m = pc[(size_t) g * q + j];
+      if (z == NA_INTEGER || m == NA_INTEGER) continue;
+      if (z != m) d += wc[j];
+      obs += wc[j];
+    }
+    if (obs == wtot) return d;  // all observed: same value as to_proto_fast()
+    return obs == 0.0 ? R_PosInf : d * wtot / obs;
+  }
+};
+
+static void set_proto_row(const Mix& M, int i, std::vector<double>& pn, std::vector<int>& pc, int g) {
+  for (int j = 0; j < M.p; ++j) pn[(size_t) g * M.p + j] = M.X(i, j);
+  for (int j = 0; j < M.q; ++j) pc[(size_t) g * M.q + j] = M.Z(i, j);
+}
+
+// Prototypes (means, modes) and, per variable, the pooled within-cluster dispersion: mean squared
+// deviation for numeric columns, size-weighted Gini impurity for categorical ones.
+static void update(const Mix& M, const std::vector<int>& cl, int k, const IntegerVector& nlev,
+                   std::vector<double>& pn, std::vector<int>& pc, std::vector<double>& within) {
+  std::vector<double> s((size_t) k * M.p, 0.0); std::vector<int> c((size_t) k * M.p, 0);
+  for (int i = 0; i < M.n; ++i) for (int j = 0; j < M.p; ++j) {
+    double x = M.X(i, j);
+    if (!ISNAN(x)) { s[(size_t) cl[i] * M.p + j] += x; ++c[(size_t) cl[i] * M.p + j]; }
+  }
+  for (size_t t = 0; t < s.size(); ++t) pn[t] = c[t] ? s[t] / c[t] : NA_REAL;
+  for (int j = 0; j < M.p; ++j) {
+    double ss = 0.0; int o = 0;
+    for (int i = 0; i < M.n; ++i) {
+      double x = M.X(i, j), m = pn[(size_t) cl[i] * M.p + j];
+      if (!ISNAN(x)) { ss += (x - m) * (x - m); ++o; }
+    }
+    within[j] = o ? ss / o : 0.0;
+  }
+  for (int j = 0; j < M.q; ++j) {
+    const int L = nlev[j];
+    std::vector<int> cnt((size_t) k * L, 0), tot(k, 0);
+    for (int i = 0; i < M.n; ++i) {
+      int z = M.Z(i, j);
+      if (z != NA_INTEGER) { ++cnt[(size_t) cl[i] * L + z - 1]; ++tot[cl[i]]; }
+    }
+    double imp = 0.0; int all = 0;
+    for (int g = 0; g < k; ++g) {
+      int best = NA_INTEGER, bc = 0; double sq = 0.0;
+      for (int l = 0; l < L; ++l) {
+        int v = cnt[(size_t) g * L + l];
+        if (v > bc) { best = l + 1; bc = v; }
+        sq += (double) v * v;
+      }
+      pc[(size_t) g * M.q + j] = best;
+      if (tot[g]) { imp += tot[g] - sq / tot[g]; all += tot[g]; }
+    }
+    within[M.p + j] = all ? imp / all : 0.0;
+  }
+}
+
+// nstart Lloyd runs from k distinct random rows. Fixed weights: best start by objective. With adapt,
+// each start adapts its weights and the best start minimises the dispersion criterion below. Adaptive weights are reset every iteration to base weight x [total dispersion / (pooled within
+// dispersion + shrink x total dispersion)]^power; the criterion is the sum over variables of
+// log((within + shrink x total) / total). Exact distance ties are broken at random; empty clusters
+// take the farthest observations.
+// [[Rcpp::export(name = ".kmm_fit_cpp")]]
+List kmm_fit_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, NumericVector w, int n, int k,
+                 int nstart, int iter_max, double tol, bool adapt, double shrink, double power) {
+  Mix M(xn, xc, n);
+  const int p = M.p, q = M.q;
+  std::vector<double> bwn(p, 1.0), bwc(w.begin(), w.end()), total(p + q), within(p + q);
+  {                                                       // total dispersion: one cluster
+    std::vector<int> one(n, 0); std::vector<double> tpn(p); std::vector<int> tpc(q);
+    update(M, one, 1, nlev, tpn, tpc, total);
+  }
+  std::vector<double> pn((size_t) k * p), wn(p), wc(q), dmin(n);
+  std::vector<int> pc((size_t) k * q), cl(n), ncl(n);
+  auto reweight = [&]() {
+    for (int j = 0; j < p; ++j) wn[j] = total[j] > 0 ? bwn[j] * std::pow(total[j] / (within[j] + shrink * total[j]), power) : 0.0;
+    for (int j = 0; j < q; ++j) wc[j] = total[p + j] > 0 ? bwc[j] * std::pow(total[p + j] / (within[p + j] + shrink * total[p + j]), power) : 0.0;
+    M.set_w(wn, wc);
+  };
+  auto criterion = [&]() {
+    double c = 0.0;
+    for (int j = 0; j < p + q; ++j) if (total[j] > 0) c += std::log((within[j] + shrink * total[j]) / total[j]);
+    return c;
+  };
+  // Lloyd iterations from the prototypes in pn/pc; returns the objective, sets `it`
+  auto lloyd = [&](bool ad, int& it) {
+    std::fill(cl.begin(), cl.end(), -1);
+    double old = R_PosInf, obj = R_PosInf;
+    for (it = 1; it <= iter_max; ++it) {
+      obj = 0.0;
+      std::vector<int> size(k, 0);
+      for (int i = 0; i < n; ++i) {
+        double m = R_PosInf; int arg = 0, ties = 0;
+        for (int g = 0; g < k; ++g) {
+          double d = M.complete ? M.to_proto_fast(i, pn, pc, g, m) : M.to_proto(i, pn, pc, g);
+          if (d < m) { m = d; arg = g; ties = 1; }
+          else if (d == m && ++ties * unif_rand() < 1.0) arg = g;
+        }
+        if (!R_FINITE(m)) stop("At least one observation has no observed distance components.");
+        ncl[i] = arg; dmin[i] = m; obj += m; ++size[arg];
+      }
+      std::vector<int> ord;
+      for (int g = 0; g < k; ++g) if (size[g] == 0) {
+        if (ord.empty()) {
+          ord.resize(n); for (int i = 0; i < n; ++i) ord[i] = i;
+          std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) { return dmin[a] > dmin[b]; });
+        }
+        int t = 0; while (size[ncl[ord[t]]] <= 1) ++t;
+        --size[ncl[ord[t]]]; ncl[ord[t]] = g; size[g] = 1;
+      }
+      update(M, ncl, k, nlev, pn, pc, within);
+      bool same = ncl == cl;
+      cl = ncl;
+      if (ad) {
+        reweight();
+        if (same) break;
+      } else if (same || std::fabs(old - obj) < tol) break;
+      old = obj;
+    }
+    if (it > iter_max) it = iter_max;
+    return obj;
+  };
+  double best = R_PosInf, bobj = R_PosInf; int biter = 0;
+  std::vector<double> bpn, fwn = bwn, fwc = bwc; std::vector<int> bpc, bcl;
+  for (int s = 0; s < nstart; ++s) {
+    M.set_w(bwn, bwc);
+    std::vector<int> idx(n); for (int i = 0; i < n; ++i) idx[i] = i;
+    for (int g = 0; g < k; ++g) {                         // partial Fisher-Yates: k distinct rows
+      int r = std::min(g + (int) (unif_rand() * (n - g)), n - 1);
+      std::swap(idx[g], idx[r]); set_proto_row(M, idx[g], pn, pc, g);
+    }
+    int it; double obj = lloyd(adapt, it);
+    double crit = adapt ? criterion() : obj;
+    if (crit < best) { best = crit; bobj = obj; bcl = cl; bpn = pn; bpc = pc; biter = it; fwn = M.wn; fwc = M.wc; }
+  }
+  IntegerVector out(n); for (int i = 0; i < n; ++i) out[i] = bcl[i] + 1;
+  NumericMatrix opn(k, p); IntegerMatrix opc(k, q);
+  for (int g = 0; g < k; ++g) {
+    for (int j = 0; j < p; ++j) opn(g, j) = bpn[(size_t) g * p + j];
+    for (int j = 0; j < q; ++j) opc(g, j) = bpc[(size_t) g * q + j];
+  }
+  return List::create(_["cluster"] = out, _["objective"] = bobj, _["iterations"] = biter,
+                      _["prototypes"] = List::create(_["num"] = opn, _["cat"] = opc),
+                      _["weights"] = List::create(_["num"] = fwn, _["cat"] = fwc));
+}
+
+// Distances of each row to each prototype under per-variable weights: the distance the
+// engine = "cpp" fit used, so prediction agrees with the fit.
+// [[Rcpp::export(name = ".kmm_wdist_cpp")]]
+NumericMatrix kmm_wdist_cpp(NumericMatrix xn, IntegerMatrix xc, NumericMatrix pn, IntegerMatrix pc, int n, int k,
+                            NumericVector wn, NumericVector wc) {
+  Mix M(xn, xc, n);
+  M.set_w(std::vector<double>(wn.begin(), wn.end()), std::vector<double>(wc.begin(), wc.end()));
+  std::vector<double> vpn((size_t) k * M.p); std::vector<int> vpc((size_t) k * M.q);
+  for (int g = 0; g < k; ++g) {
+    for (int j = 0; j < M.p; ++j) vpn[(size_t) g * M.p + j] = pn(g, j);
+    for (int j = 0; j < M.q; ++j) vpc[(size_t) g * M.q + j] = pc(g, j);
+  }
+  NumericMatrix d(n, k);
+  for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) d(i, g) = M.to_proto(i, vpn, vpc, g);  // full distances
+  return d;
+}
+

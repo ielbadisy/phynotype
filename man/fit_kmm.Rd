@@ -23,5 +23,11 @@ D(x_i, p_g) = \sum_{j \in \mathcal{N}} (x_{ij} - \mu_{gj})^2 +
 }
 
 where \eqn{\lambda \ge 0} balances categorical and numeric contributions.
+With adaptive weights (the default), each numeric term and each categorical
+mismatch is further multiplied by a per-variable weight
+\eqn{w_j = \{T_j / (W_j + 0.25 T_j)\}^{1/2}}, where \eqn{T_j} is the total
+and \eqn{W_j} the pooled within-cluster dispersion of variable \eqn{j}
+(variance, or Gini impurity for categorical variables), updated at every
+iteration; starts are compared by \eqn{\sum_j \log\{(W_j + 0.25 T_j) / T_j\}}.
 }
 \keyword{internal}

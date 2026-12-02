@@ -52,7 +52,13 @@
 #'     Requires the `clustMixType` package.}
 #'   \item{`"kmm"`}{K-Mixed-Modes: a native mixed-data algorithm that
 #'     minimizes a weighted prototype distance combining squared Euclidean and
-#'     Hamming contributions controlled by `lambda`.}
+#'     Hamming contributions controlled by `lambda`. By default
+#'     (`weights = "adaptive"`), each variable is also weighted by how well the
+#'     current partition separates it (total over pooled within-cluster
+#'     dispersion, shrunk and damped, so a weight is at most twice its base);
+#'     the final weights are returned in `fitted_object$weights`. Use
+#'     `weights = "fixed"` for the classical distance and `engine = "r"` to
+#'     reproduce results of phynotype 0.6.4 and earlier. Runs in C++.}
 #' }
 #'
 #' @section Name clash with the survival package:

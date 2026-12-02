@@ -86,7 +86,13 @@ and Raftery, 2002). Returns soft membership probabilities. Requires the
 Requires the \code{clustMixType} package.}
 \item{\code{"kmm"}}{K-Mixed-Modes: a native mixed-data algorithm that
 minimizes a weighted prototype distance combining squared Euclidean and
-Hamming contributions controlled by \code{lambda}.}
+Hamming contributions controlled by \code{lambda}. By default
+(\code{weights = "adaptive"}), each variable is also weighted by how well the
+current partition separates it (total over pooled within-cluster
+dispersion, shrunk and damped, so a weight is at most twice its base);
+the final weights are returned in \code{fitted_object$weights}. Use
+\code{weights = "fixed"} for the classical distance and \code{engine = "r"} to
+reproduce results of phynotype 0.6.4 and earlier. Runs in C++.}
 }
 }
 \section{Name clash with the survival package}{
