@@ -17,6 +17,9 @@ ceterisparibus(
   workers = NULL,
   progress = FALSE,
   grid_type = c("uniform", "quantile"),
+  n_boot = 0L,
+  level = 0.95,
+  seed = NULL,
   ...
 )
 }
@@ -60,6 +63,16 @@ sample quantiles, which follow the data density and are sparse in the
 tails. Discrete features (at most 10 distinct values, and no more than
 \code{grid_size}) use their observed values.}
 
+\item{n_boot}{Number of bootstrap resamples for border intervals; 0 (default)
+skips them. Each resample refits the clustering with the same settings (as
+in \code{\link[=uncertainty]{uncertainty()}}), and the border between the same two clusters closest
+to the original one gives a location; the interval is the percentile
+interval of these locations. Only continuous features get intervals.}
+
+\item{level}{Confidence level of the border intervals.}
+
+\item{seed}{Optional integer seed for the resamples.}
+
 \item{...}{Reserved for future extensions.}
 }
 \value{
@@ -73,7 +86,9 @@ numeric features, each change of cluster along the grid: the last value
 in the left cluster (\code{left_value}), the first value in the right cluster
 (\code{right_value}), and the two clusters. For continuous features the two
 values are refined to within about 1e-5 of the grid step (\code{exact = TRUE});
-for discrete features they are the two grid values on either side.
+for discrete features they are the two grid values on either side. With
+\code{n_boot > 0}, \code{borders} also has \code{lower} and \code{upper} (the bootstrap
+interval) and \code{present} (the share of resamples that have this border).
 }
 \description{
 Compute individual conditional profiles for a fitted clustering rule. A

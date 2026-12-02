@@ -92,20 +92,15 @@ uncertainty <- function(x, n_boot = 200, resample = c("bootstrap", "subsample"),
   }
   n <- nrow(data)
   ref <- as.character(x$clusters)
-  noise <- if (x$method == "dbscan") as.character(x$extras$noise_label) else NA_character_
+  noise <- noise_label(x)
   labs <- levels(cluster_factor(setdiff(unique(ref), noise)))
   X <- encode_profile_data(data)
   m <- if (resample == "subsample") floor(0.8 * n) else n
   seeds <- with_seed(seed, sample.int(.Machine$integer.max, n_boot))
 
   one <- function(s) {
-    idx <- with_seed(s, sample.int(n, m, replace = resample == "bootstrap"))
-    args <- x$params
-    args$seed <- s
-    fit <- do.call(cluster, c(list(x = data[idx, , drop = FALSE], method = x$method), args))
-    pred <- as.character(stats::predict(fit, data)$clusters)
-    own <- as.character(fit$clusters)
-    map <- match_labels(c(pred, own), c(ref, ref[idx]), noise)
+    r <- resample_fit(x, s, resample)
+    idx <- r$idx; pred <- r$pred; own <- r$own; map <- r$map
     u <- !duplicated(idx)
     real <- own[u][own[u] != noise | is.na(noise)]
     jac <- vapply(labs, function(k) {
@@ -187,6 +182,22 @@ uncertainty <- function(x, n_boot = 200, resample = c("bootstrap", "subsample"),
     ),
     class = "cluster_uncertainty"
   )
+}
+
+noise_label <- function(x) if (x$method == "dbscan") as.character(x$extras$noise_label) else NA_character_
+
+# Refit on one resample (seed s); `map` turns refit labels into original ones.
+resample_fit <- function(x, s, resample = "bootstrap") {
+  data <- x$data_info$original_data
+  n <- nrow(data)
+  idx <- with_seed(s, sample.int(n, if (resample == "subsample") floor(0.8 * n) else n, replace = resample == "bootstrap"))
+  args <- x$params
+  args$seed <- s
+  fit <- do.call(cluster, c(list(x = data[idx, , drop = FALSE], method = x$method), args))
+  pred <- as.character(stats::predict(fit, data)$clusters)
+  own <- as.character(fit$clusters)
+  ref <- as.character(x$clusters)
+  list(fit = fit, idx = idx, pred = pred, own = own, map = match_labels(c(pred, own), c(ref, ref[idx]), noise_label(x)))
 }
 
 # Means by group, one row per label in `labs` (NA when a group is empty).
