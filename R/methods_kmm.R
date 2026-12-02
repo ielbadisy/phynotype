@@ -25,6 +25,12 @@ validate_kmm_params <- function(data, params) {
 #' }
 #'
 #' where \eqn{\lambda \ge 0} balances categorical and numeric contributions.
+#' With adaptive weights (the default), each numeric term and each categorical
+#' mismatch is further multiplied by a per-variable weight
+#' \eqn{w_j = \{T_j / (W_j + 0.25 T_j)\}^{1/2}}, where \eqn{T_j} is the total
+#' and \eqn{W_j} the pooled within-cluster dispersion of variable \eqn{j}
+#' (variance, or Gini impurity for categorical variables), updated at every
+#' iteration; starts are compared by \eqn{\sum_j \log\{(W_j + 0.25 T_j) / T_j\}}.
 #'
 #' @param data Mixed-type data frame.
 #' @param params Method parameters.
@@ -40,7 +46,9 @@ fit_kmm <- function(data, params) {
     scale_numeric = if (is.null(params$scale_numeric)) TRUE else isTRUE(params$scale_numeric),
     center_num = if (is.null(params$center_num)) "mean" else params$center_num,
     missing = if (is.null(params$missing)) "pairwise" else params$missing,
-    seed = params$seed
+    seed = params$seed,
+    weights = if (is.null(params$weights)) "adaptive" else params$weights,
+    engine = if (is.null(params$engine)) "cpp" else params$engine
   )
 
   list(
@@ -75,16 +83,23 @@ predict_kmm <- function(object, new_data, ...) {
                        scale_numeric = if (is.null(f$scale_numeric)) TRUE else f$scale_numeric,
                        num_center = f$num_center, num_scale = f$num_scale, factor_levels = f$factor_levels)
   lev <- lapply(prep$x_cat, levels)
-  d <- .kmm_dist(.kmm_mats(prep$x_num, prep$x_cat, lev), .kmm_proto_codes(f$prototypes, lev), f$lambda,
-                 f$missing)
+  m <- .kmm_mats(prep$x_num, prep$x_cat, lev); pr <- .kmm_proto_codes(f$prototypes, lev)
+  d <- if (identical(f$engine, "cpp")) {
+    .kmm_wdist_cpp(m$num, m$cat, pr$num, pr$cat, m$n, f$k, f$weights$num, f$weights$cat)
+  } else .kmm_dist(m, pr, f$lambda, f$missing)
   new_cluster_prediction(clusters = max.col(-d, ties.method = "first"), membership = NULL,
                          distances = sqrt(d), method = object$method, prediction_type = "nearest_prototype")
 }
 
 kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-6, scale_numeric = TRUE,
-                center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL) {
+                center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL,
+                weights = c("adaptive", "fixed"), engine = c("cpp", "r")) {
   center_num <- match.arg(center_num)
   missing <- match.arg(missing)
+  weights <- match.arg(weights); engine <- match.arg(engine)
+  # the R engine (the implementation of phynotype <= 0.6.4) and median/trimmed centres use fixed weights
+  if (center_num != "mean") engine <- "r"
+  if (engine == "r") weights <- "fixed"
   data <- .kmm_check_data(data)
   prep <- .kmm_prepare(data, scale_numeric = scale_numeric)
   n <- .kmm_n(prep$x_num, prep$x_cat)
@@ -99,23 +114,38 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
   }
   if (!is.null(seed)) set.seed(seed)
   m <- .kmm_mats(prep$x_num, prep$x_cat, lev)
-  best <- NULL
-  for (s in seq_len(as.integer(nstart))) {
-    fit_s <- kmm_single_start(m, n, as.integer(k), lambda, as.integer(iter.max), tol, center_num, missing)
-    if (is.null(best) || fit_s$objective < best$objective) best <- fit_s
+  w <- list(num = rep(1, length(prep$num_vars)), cat = rep(lambda, length(lev)))
+  if (engine == "cpp") {
+    best <- .kmm_fit_cpp(m$num, m$cat, m$nlev, w$cat, n, as.integer(k), as.integer(nstart), as.integer(iter.max), tol,
+                         weights == "adaptive", KMM_SHRINK, KMM_POWER)
+    best$size <- tabulate(best$cluster, nbins = k)
+    if (weights != "fixed") w <- best$weights
+  } else {
+    best <- NULL
+    for (s in seq_len(as.integer(nstart))) {
+      fit_s <- kmm_single_start(m, n, as.integer(k), lambda, as.integer(iter.max), tol, center_num, missing)
+      if (is.null(best) || fit_s$objective < best$objective) best <- fit_s
+    }
   }
   out <- c(best[c("cluster", "size")], list(k = as.integer(k), lambda = lambda), best[c("objective", "iterations")],
            list(prototypes = .kmm_proto_labels(best$prototypes, lev, prep$num_vars, prep$cat_vars),
                 within_components = .kmm_within_components(m, best$cluster, best$prototypes, lambda),
                 num_vars = prep$num_vars, cat_vars = prep$cat_vars,
                 scale_numeric = scale_numeric, num_center = prep$num_center, num_scale = prep$num_scale,
-                factor_levels = lev, center_num = center_num, missing = missing))
+                factor_levels = lev, center_num = center_num, missing = missing, engine = engine,
+                weight_type = weights, weights = list(num = stats::setNames(w$num, prep$num_vars),
+                                                      cat = stats::setNames(w$cat, prep$cat_vars))))
   out$prototypes_original <- .kmm_prototypes_original_scale(out$prototypes, prep$num_center, prep$num_scale,
                                                             scale_numeric)
   out$call <- match.call()
   class(out) <- "kmm"
   out
 }
+
+# Adaptive weights: [total / (pooled within + KMM_SHRINK x total)]^KMM_POWER per variable, so a weight is at
+# most (1 / KMM_SHRINK)^KMM_POWER = 2 times its base. Chosen on the kmm-bench pilot (2026-12-02).
+KMM_SHRINK <- 0.25
+KMM_POWER <- 0.5
 
 # One Lloyd-type run from k random rows. Distances and prototype updates run in C++; the random
 # tie-breaking stays in max.col() so the random stream matches the original R implementation.

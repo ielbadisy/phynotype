@@ -9,3 +9,11 @@
     .Call(`_phynotype_kmm_update_cpp`, xn, xc, cl, k, means, nlev)
 }
 
+.kmm_fit_cpp <- function(xn, xc, nlev, w, n, k, nstart, iter_max, tol, adapt, shrink, power) {
+    .Call(`_phynotype_kmm_fit_cpp`, xn, xc, nlev, w, n, k, nstart, iter_max, tol, adapt, shrink, power)
+}
+
+.kmm_wdist_cpp <- function(xn, xc, pn, pc, n, k, wn, wc) {
+    .Call(`_phynotype_kmm_wdist_cpp`, xn, xc, pn, pc, n, k, wn, wc)
+}
+

@@ -44,10 +44,52 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// kmm_fit_cpp
+List kmm_fit_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, NumericVector w, int n, int k, int nstart, int iter_max, double tol, bool adapt, double shrink, double power);
+RcppExport SEXP _phynotype_kmm_fit_cpp(SEXP xnSEXP, SEXP xcSEXP, SEXP nlevSEXP, SEXP wSEXP, SEXP nSEXP, SEXP kSEXP, SEXP nstartSEXP, SEXP iter_maxSEXP, SEXP tolSEXP, SEXP adaptSEXP, SEXP shrinkSEXP, SEXP powerSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericMatrix >::type xn(xnSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type xc(xcSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type nlev(nlevSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< int >::type nstart(nstartSEXP);
+    Rcpp::traits::input_parameter< int >::type iter_max(iter_maxSEXP);
+    Rcpp::traits::input_parameter< double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< bool >::type adapt(adaptSEXP);
+    Rcpp::traits::input_parameter< double >::type shrink(shrinkSEXP);
+    Rcpp::traits::input_parameter< double >::type power(powerSEXP);
+    rcpp_result_gen = Rcpp::wrap(kmm_fit_cpp(xn, xc, nlev, w, n, k, nstart, iter_max, tol, adapt, shrink, power));
+    return rcpp_result_gen;
+END_RCPP
+}
+// kmm_wdist_cpp
+NumericMatrix kmm_wdist_cpp(NumericMatrix xn, IntegerMatrix xc, NumericMatrix pn, IntegerMatrix pc, int n, int k, NumericVector wn, NumericVector wc);
+RcppExport SEXP _phynotype_kmm_wdist_cpp(SEXP xnSEXP, SEXP xcSEXP, SEXP pnSEXP, SEXP pcSEXP, SEXP nSEXP, SEXP kSEXP, SEXP wnSEXP, SEXP wcSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericMatrix >::type xn(xnSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type xc(xcSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type pn(pnSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type pc(pcSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type wn(wnSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type wc(wcSEXP);
+    rcpp_result_gen = Rcpp::wrap(kmm_wdist_cpp(xn, xc, pn, pc, n, k, wn, wc));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_phynotype_kmm_dist_cpp", (DL_FUNC) &_phynotype_kmm_dist_cpp, 8},
     {"_phynotype_kmm_update_cpp", (DL_FUNC) &_phynotype_kmm_update_cpp, 6},
+    {"_phynotype_kmm_fit_cpp", (DL_FUNC) &_phynotype_kmm_fit_cpp, 12},
+    {"_phynotype_kmm_wdist_cpp", (DL_FUNC) &_phynotype_kmm_wdist_cpp, 8},
     {NULL, NULL, 0}
 };
 
