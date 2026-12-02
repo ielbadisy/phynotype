@@ -146,8 +146,8 @@ validate(fit)
 #>  calinski_harabasz   561.6 positive, unbounded higher is better
 #>     davies_bouldin   0.662 positive, unbounded  lower is better
 #>       total_within   78.85 positive, unbounded  lower is better
-#>      bootstrap_ari   0.966                <NA>             <NA>
-#>   bootstrap_ari_sd 0.04152                <NA>             <NA>
+#>      bootstrap_ari   0.966           at most 1 higher is better
+#>   bootstrap_ari_sd 0.04152           0 or more  lower is better
 validate(mfit)
 #> <cluster_validation>
 #>   Object type: metacluster_fit
@@ -156,7 +156,7 @@ validate(mfit)
 #>                    silhouette 0.4945             -1 to 1 higher is better
 #>             calinski_harabasz  523.1 positive, unbounded higher is better
 #>                davies_bouldin  0.793 positive, unbounded  lower is better
-#>  pairwise_partition_agreement 0.8186                <NA>             <NA>
+#>  pairwise_partition_agreement 0.8186              0 to 1 higher is better
 validate(iris[, 1:4], method = "kmeans", k = 2:6, seed = 1)
 #> <cluster_validation>
 #>   Object type: validation_grid
@@ -166,32 +166,32 @@ validate(iris[, 1:4], method = "kmeans", k = 2:6, seed = 1)
 #>  calinski_harabasz   513.9 positive, unbounded higher is better 2
 #>     davies_bouldin  0.4043 positive, unbounded  lower is better 2
 #>       total_within   152.3 positive, unbounded  lower is better 2
-#>      bootstrap_ari  0.9957                <NA>             <NA> 2
-#>   bootstrap_ari_sd 0.01359                <NA>             <NA> 2
+#>      bootstrap_ari  0.9957           at most 1 higher is better 2
+#>   bootstrap_ari_sd 0.01359           0 or more  lower is better 2
 #>         silhouette  0.5528             -1 to 1 higher is better 3
 #>  calinski_harabasz   561.6 positive, unbounded higher is better 3
 #>     davies_bouldin   0.662 positive, unbounded  lower is better 3
 #>       total_within   78.85 positive, unbounded  lower is better 3
-#>      bootstrap_ari   0.966                <NA>             <NA> 3
-#>   bootstrap_ari_sd 0.04152                <NA>             <NA> 3
+#>      bootstrap_ari   0.966           at most 1 higher is better 3
+#>   bootstrap_ari_sd 0.04152           0 or more  lower is better 3
 #>         silhouette  0.4981             -1 to 1 higher is better 4
 #>  calinski_harabasz   530.8 positive, unbounded higher is better 4
 #>     davies_bouldin  0.7803 positive, unbounded  lower is better 4
 #>       total_within   57.23 positive, unbounded  lower is better 4
-#>      bootstrap_ari   0.902                <NA>             <NA> 4
-#>   bootstrap_ari_sd 0.09089                <NA>             <NA> 4
+#>      bootstrap_ari   0.902           at most 1 higher is better 4
+#>   bootstrap_ari_sd 0.09089           0 or more  lower is better 4
 #>         silhouette  0.4912             -1 to 1 higher is better 5
 #>  calinski_harabasz   495.4 positive, unbounded higher is better 5
 #>     davies_bouldin   0.816 positive, unbounded  lower is better 5
 #>       total_within   46.46 positive, unbounded  lower is better 5
-#>      bootstrap_ari   0.914                <NA>             <NA> 5
-#>   bootstrap_ari_sd  0.1148                <NA>             <NA> 5
+#>      bootstrap_ari   0.914           at most 1 higher is better 5
+#>   bootstrap_ari_sd  0.1148           0 or more  lower is better 5
 #>         silhouette  0.3648             -1 to 1 higher is better 6
 #>  calinski_harabasz   473.9 positive, unbounded higher is better 6
 #>     davies_bouldin  0.9142 positive, unbounded  lower is better 6
 #>       total_within   39.04 positive, unbounded  lower is better 6
-#>      bootstrap_ari  0.8594                <NA>             <NA> 6
-#>   bootstrap_ari_sd  0.1247                <NA>             <NA> 6
+#>      bootstrap_ari  0.8594           at most 1 higher is better 6
+#>   bootstrap_ari_sd  0.1247           0 or more  lower is better 6
 ```
 
 ## Exploration

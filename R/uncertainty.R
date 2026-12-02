@@ -36,11 +36,18 @@
 #' that for means and proportions the width matches the bootstrap one.
 #'
 #' The number of clusters stays fixed: the results describe sampling
-#' uncertainty given `k`, not the choice of `k` (see [metacluster()] for that).
+#' uncertainty given `k`, not the choice of `k`.
+#'
+#' For a [metacluster()] fit, each resample reruns the whole ensemble with the
+#' same settings and cuts the consensus tree at the original number of
+#' clusters. The consensus has no prediction rule, so \eqn{p_{ik}} is computed
+#' over the resamples that contain observation \eqn{i} (about 63% of them with
+#' the bootstrap). Each resample refits every candidate, so this is slower.
 #' Fits on a distance object are not supported, because prediction needs the
 #' features.
 #'
-#' @param x A `cluster_fit` from [cluster()], fitted on row-by-feature data.
+#' @param x A `cluster_fit` from [cluster()], fitted on row-by-feature data, or
+#'   a `metacluster_fit` from [metacluster()].
 #' @param n_boot Number of resamples. Use at least 1000 for published intervals.
 #' @param resample `"bootstrap"` (default, rows drawn with replacement) or
 #'   `"subsample"` (80% of rows without replacement, which avoids duplicated
@@ -85,13 +92,15 @@
 uncertainty <- function(x, n_boot = 200, resample = c("bootstrap", "subsample"), level = 0.95,
                         seed = NULL, parallel = FALSE, cores = NULL) {
   resample <- match.arg(resample)
-  if (!inherits(x, "cluster_fit")) stop("`x` must be a `cluster_fit` from cluster().", call. = FALSE)
+  if (!inherits(x, c("cluster_fit", "metacluster_fit"))) {
+    stop("`x` must be a `cluster_fit` from cluster() or a `metacluster_fit` from metacluster().", call. = FALSE)
+  }
   data <- x$data_info$original_data
   if (inherits(data, "dist")) {
     stop("uncertainty() needs a fit on row-by-feature data, not a distance object.", call. = FALSE)
   }
   n <- nrow(data)
-  ref <- as.character(x$clusters)
+  ref <- ref_labels(x)
   noise <- noise_label(x)
   labs <- levels(cluster_factor(setdiff(unique(ref), noise)))
   X <- encode_profile_data(data)
@@ -124,15 +133,15 @@ uncertainty <- function(x, n_boot = 200, resample = c("bootstrap", "subsample"),
   res <- phynotype_map(seeds, one, parallel = parallel, cores = cores)
 
   A <- vapply(res, `[[`, character(n), "alloc")
-  cols <- c(labs, intersect(c(noise, "other"), A))
-  P <- vapply(cols, function(k) rowMeans(A == k), numeric(n))
+  cols <- c(labs, intersect(c(noise, "other"), A[!is.na(A)]))
+  P <- vapply(cols, function(k) rowMeans(A == k, na.rm = TRUE), numeric(n))
   P <- matrix(P, n, dimnames = list(NULL, cols))
   p_own <- P[cbind(seq_len(n), match(ref, cols))]
   Q <- P
   Q[cbind(seq_len(n), match(ref, cols))] <- -1
   alt <- max.col(Q, ties.method = "first")
   allocation <- data.frame(
-    observation = seq_len(n), cluster = x$clusters, p_cluster = p_own,
+    observation = seq_len(n), cluster = if (is.null(x$clusters)) x$final_clusters else x$clusters, p_cluster = p_own,
     alternative = cols[alt], p_alternative = pmax(Q[cbind(seq_len(n), alt)], 0),
     verdict = as.character(cut(p_own, c(-Inf, 0.5, 0.9, Inf), c("unstable", "uncertain", "secure"), right = FALSE))
   )
@@ -185,6 +194,7 @@ uncertainty <- function(x, n_boot = 200, resample = c("bootstrap", "subsample"),
 }
 
 noise_label <- function(x) if (x$method == "dbscan") as.character(x$extras$noise_label) else NA_character_
+ref_labels <- function(x) as.character(if (inherits(x, "metacluster_fit")) x$final_clusters else x$clusters)
 
 # Refit on one resample (seed s); `map` turns refit labels into original ones.
 resample_fit <- function(x, s, resample = "bootstrap") {
@@ -192,11 +202,20 @@ resample_fit <- function(x, s, resample = "bootstrap") {
   n <- nrow(data)
   idx <- with_seed(s, sample.int(n, if (resample == "subsample") floor(0.8 * n) else n, replace = resample == "bootstrap"))
   args <- x$params
-  args$seed <- s
-  fit <- do.call(cluster, c(list(x = data[idx, , drop = FALSE], method = x$method), args))
-  pred <- as.character(stats::predict(fit, data)$clusters)
-  own <- as.character(fit$clusters)
-  ref <- as.character(x$clusters)
+  ref <- ref_labels(x)
+  if (inherits(x, "metacluster_fit")) {
+    # no prediction: labels exist only for the rows drawn; k stays at the original final_k
+    args$seed <- s %% 1e8
+    fit <- do.call(metacluster, c(list(x = data[idx, , drop = FALSE]), args))
+    own <- as.character(stats::cutree(fit$consensus_fit, k = x$final_k))
+    pred <- rep(NA_character_, n)
+    pred[idx] <- own
+  } else {
+    args$seed <- s
+    fit <- do.call(cluster, c(list(x = data[idx, , drop = FALSE], method = x$method), args))
+    pred <- as.character(stats::predict(fit, data)$clusters)
+    own <- as.character(fit$clusters)
+  }
   list(fit = fit, idx = idx, pred = pred, own = own, map = match_labels(c(pred, own), c(ref, ref[idx]), noise_label(x)))
 }
 
@@ -215,7 +234,7 @@ match_labels <- function(new, ref, noise) {
   lab <- unique(new)
   out <- stats::setNames(rep("other", length(lab)), lab)
   if (!is.na(noise)) out[lab == noise] <- noise
-  ok <- !(new %in% noise) & !(ref %in% noise)
+  ok <- !is.na(new) & !(new %in% noise) & !(ref %in% noise)
   tab <- unclass(table(new[ok], ref[ok]))
   while (length(tab) && max(tab) > 0) {
     w <- which(tab == max(tab), arr.ind = TRUE)[1, ]
@@ -300,10 +319,12 @@ unc_allocation <- function(x) {
     joined = factor(rep(lab, each = nrow(P)), levels = names(fill)), p = as.vector(P[ord, ])
   )
   d <- d[d$p > 0, ]
+  # the observation's own cluster at the bottom of its bar
+  d$stack <- ifelse(as.character(d$joined) == as.character(d$own), 0L, as.integer(d$joined))
   n_u <- tapply(al$p_cluster < 0.9, own, sum)
   strip <- stats::setNames(paste0(ifelse(names(n_u) == "Noise", "noise", paste("cluster", names(n_u))), "\n",
                                   n_u, " of ", table(own), " uncertain"), names(n_u))
-  ggplot2::ggplot(d, ggplot2::aes(x = .data[["pos"]], y = .data[["p"]], fill = .data[["joined"]])) +
+  ggplot2::ggplot(d, ggplot2::aes(x = .data[["pos"]], y = .data[["p"]], fill = .data[["joined"]], group = .data[["stack"]])) +
     ggplot2::geom_col(width = 1, position = ggplot2::position_stack(reverse = TRUE)) +
     ggplot2::geom_hline(yintercept = 0.9, linetype = "dashed", linewidth = 0.3) +
     ggplot2::facet_grid(cols = ggplot2::vars(.data[["own"]]), scales = "free_x", space = "free_x",

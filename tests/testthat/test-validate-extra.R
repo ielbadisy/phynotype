@@ -109,3 +109,14 @@ test_that("bootstrap ARI uses distinct resampled rows and reports its sd", {
   expect_equal(val$extras$stability$mean, mean(sc))
   expect_equal(val$extras$stability$sd, sd(sc))
 })
+
+test_that("every metric row has a scale and a direction", {
+  v <- validate(cluster(iris[, 1:4], "kmeans", k = 3, seed = 1), truth = iris$Species, n_boot = 3, seed = 1)
+  expect_setequal(v$metrics_table$metric, c("silhouette", "calinski_harabasz", "davies_bouldin", "total_within",
+                                            "ari", "nmi", "bootstrap_ari", "bootstrap_ari_sd"))
+  expect_false(anyNA(v$metrics_table$scale))
+  expect_false(anyNA(v$metrics_table$direction))
+  m <- validate(metacluster(iris[, 1:4], k = 2:3, seed = 1), truth = iris$Species)
+  expect_false(anyNA(m$metrics_table$scale))
+  expect_false(anyNA(m$metrics_table$direction))
+})
