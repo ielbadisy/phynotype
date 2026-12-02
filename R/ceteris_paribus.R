@@ -57,6 +57,13 @@
 #'   sample quantiles, which follow the data density and are sparse in the
 #'   tails. Discrete features (at most 10 distinct values, and no more than
 #'   `grid_size`) use their observed values.
+#' @param n_boot Number of bootstrap resamples for border intervals; 0 (default)
+#'   skips them. Each resample refits the clustering with the same settings (as
+#'   in [uncertainty()]), and the border between the same two clusters closest
+#'   to the original one gives a location; the interval is the percentile
+#'   interval of these locations. Only continuous features get intervals.
+#' @param level Confidence level of the border intervals.
+#' @param seed Optional integer seed for the resamples.
 #' @param ... Reserved for future extensions.
 #'
 #' @return A `ceteris_paribus` object with a tidy `profiles` data frame. Each
@@ -69,7 +76,9 @@
 #'   in the left cluster (`left_value`), the first value in the right cluster
 #'   (`right_value`), and the two clusters. For continuous features the two
 #'   values are refined to within about 1e-5 of the grid step (`exact = TRUE`);
-#'   for discrete features they are the two grid values on either side.
+#'   for discrete features they are the two grid values on either side. With
+#'   `n_boot > 0`, `borders` also has `lower` and `upper` (the bootstrap
+#'   interval) and `present` (the share of resamples that have this border).
 #'
 #' @seealso [limeexplain()] for local linear surrogate explanations,
 #'   [featureimportance()] for global permutation importance,
@@ -105,6 +114,9 @@ ceterisparibus <- function(object,
                             workers = NULL,
                             progress = FALSE,
                             grid_type = c("uniform", "quantile"),
+                            n_boot = 0L,
+                            level = 0.95,
+                            seed = NULL,
                             ...) {
   check_interpretable_fit(object)
   target <- match.arg(target)
@@ -192,6 +204,15 @@ ceterisparibus <- function(object,
   scores <- do.call(rbind, lapply(pieces, `[[`, "scores"))
   borders <- do.call(rbind, lapply(pieces, `[[`, "borders"))
   rownames(borders) <- NULL
+  if (n_boot > 0 && any(borders$exact)) {
+    if (inherits(object$data_info$original_data, "dist")) {
+      stop("Border intervals need a fit on row-by-feature data, not a distance object.", call. = FALSE)
+    }
+    grids <- lapply(stats::setNames(features, features), function(f) {
+      make_feature_grid(training_data, f, grid, as.integer(grid_size), grid_type)
+    })
+    borders <- border_intervals(object, new_data, borders, grids, n_boot, level, seed, parallel, cores)
+  }
   rownames(profiles) <- rownames(scores) <- NULL
   levels <- lapply(pieces[match(features, tasks$feature)], `[[`, "levels")
   new_ceteris_paribus(
@@ -212,6 +233,8 @@ ceterisparibus <- function(object,
       cluster = cluster,
       grid_size = as.integer(grid_size),
       grid_type = grid_type,
+      n_boot = n_boot,
+      level = level,
       method = object$method,
       parallel = parallel,
       cores = cores,
@@ -221,6 +244,45 @@ ceterisparibus <- function(object,
 }
 
 # Narrow the bracket [a, b] around a change of cluster with three finer grids.
+# Bootstrap interval of each exact border: on every refit, find the borders of
+# the same observation and feature, keep the one between the same two clusters
+# closest to the original, and take percentiles of its location.
+border_intervals <- function(object, new_data, borders, grids, n_boot, level, seed, parallel, cores) {
+  keys <- unique(borders[borders$exact, c("observation", "feature")])
+  seeds <- with_seed(seed, sample.int(.Machine$integer.max, n_boot))
+  one <- function(s) {
+    r <- resample_fit(object, s)
+    do.call(rbind, lapply(seq_len(nrow(keys)), function(i) {
+      o <- keys$observation[i]
+      f <- keys$feature[i]
+      v <- grids[[f]]
+      d <- new_data[rep(o, length(v)), , drop = FALSE]
+      d[, f] <- v
+      cl <- as.character(stats::predict(r$fit, d)$clusters)
+      k <- which(cl[-1] != cl[-length(v)])
+      if (!length(k)) return(NULL)
+      at <- vapply(k, function(j) mean(refine_border(r$fit, new_data[o, , drop = FALSE], f, v[j], v[j + 1L])), numeric(1))
+      lab <- function(z) ifelse(is.na(r$map[z]), "other", unname(r$map[z]))
+      data.frame(b = s, observation = o, feature = f, value = at, left = lab(cl[k]), right = lab(cl[k + 1L]))
+    }))
+  }
+  boot <- do.call(rbind, phynotype_map(seeds, one, parallel = parallel, cores = cores))
+  a <- (1 - level) / 2
+  st <- t(vapply(seq_len(nrow(borders)), function(i) {
+    br <- borders[i, ]
+    if (!br$exact || is.null(boot)) return(c(NA, NA, NA))
+    m <- boot[boot$observation == br$observation & boot$feature == br$feature & boot$left == br$left & boot$right == br$right, ]
+    if (!nrow(m)) return(c(NA, NA, 0))
+    v0 <- (br$left_value + br$right_value) / 2
+    near <- vapply(split(m$value, m$b), function(z) z[which.min(abs(z - v0))], numeric(1))
+    c(stats::quantile(near, c(a, 1 - a), names = FALSE), length(near) / n_boot)
+  }, numeric(3)))
+  borders$lower <- st[, 1]
+  borders$upper <- st[, 2]
+  borders$present <- st[, 3]
+  borders
+}
+
 refine_border <- function(object, row, feature, a, b) {
   for (r in 1:3) {
     z <- seq(a, b, length.out = 51L)
@@ -317,8 +379,9 @@ cp_move <- function(g, x) {
   v <- ifelse(right, b$right_value, b$left_value)
   j <- which.min(abs(v - x0))
   change <- (v[j] - x0) / s$sds[[f]]
+  ci <- if (!is.null(b$lower) && !is.na(b$lower[j])) sprintf(" [%s, %s]", fmt_value(b$lower[j]), fmt_value(b$upper[j])) else ""
   data.frame(
-    text = sprintf("%s to %s moves it to %s (%+.2f SD)", fmt_value(x0), fmt_value(v[j]),
+    text = sprintf("%s to %s%s moves it to %s (%+.2f SD)", fmt_value(x0), fmt_value(v[j]), ci,
                    cluster_name(if (right[j]) b$right[j] else b$left[j]), change),
     ease = abs(change)
   )
@@ -371,8 +434,23 @@ cp_map <- function(x) {
   b <- x$borders
   b$panel <- panel(b$observation, b$feature)
   b$x <- ifelse(b$exact, b$right_value, (b$left_value + b$right_value) / 2)
+  boot <- isTRUE(s$n_boot > 0) && !is.null(b$lower)
+  bands <- if (boot) b[!is.na(b$lower), ] else b[0, ]
+  band_layer <- if (nrow(bands)) {
+    ggplot2::geom_rect(
+      data = bands, ggplot2::aes(xmin = .data[["lower"]], xmax = .data[["upper"]], ymin = -0.06, ymax = 1.06),
+      fill = "white", alpha = 0.55, color = "grey20", linetype = "dashed", linewidth = 0.35
+    )
+  }
   seen <- band[!duplicated(band$panel), ]
   seen$label <- ifelse(seen$feature %in% lay$categorical, "now", paste("now", fmt_value(seen$observed)))
+  if (nrow(bands)) {
+    inside <- vapply(seq_len(nrow(seen)), function(i) {
+      z <- bands[bands$observation == seen$observation[i] & bands$feature == seen$feature[i], ]
+      any(seen$observed[i] >= z$lower & seen$observed[i] <= z$upper)
+    }, logical(1))
+    seen$label[inside] <- paste0(seen$label[inside], ", inside band")
+  }
   # categorical observed values were shifted with the positions
   title <- if (n_obs == 1L) {
     sprintf("%s is in %s. What single change would move it?", lay$obs, cluster_name(s$assigned))
@@ -397,6 +475,7 @@ cp_map <- function(x) {
       data = cats[cats$position != stats::ave(cats$position, cats$panel, FUN = min), ],
       ggplot2::aes(x = .data[["xmin"]], xend = .data[["xmin"]], y = 0, yend = 1), color = "white", linewidth = 1.5
     ) +
+    band_layer +
     ggplot2::geom_segment(
       data = b, ggplot2::aes(x = .data[["x"]], xend = .data[["x"]], y = -0.12, yend = 1.12), linewidth = 0.5
     ) +
@@ -419,7 +498,11 @@ cp_map <- function(x) {
     ggplot2::scale_y_continuous(limits = c(-0.8, 2), breaks = NULL) +
     ggplot2::labs(
       title = title,
-      subtitle = "Each bar: the cluster at each value of one feature, the others unchanged. Faded = near a border.",
+      subtitle = paste0(
+        "Each bar: the cluster at each value of one feature, the others unchanged. Faded = near a border.",
+        if (boot) sprintf("\nDashed bands and [ ] = %.0f%% bootstrap intervals of the borders (%d resamples): inside one, the cluster is uncertain.",
+                          100 * s$level, s$n_boot)
+      ),
       x = NULL, y = NULL
     ) +
     themephynotype() +

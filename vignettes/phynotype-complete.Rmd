@@ -799,6 +799,19 @@ not calibrated probabilities.
 plot(ceterisparibus(fit_km, iris[51, 1:4], target = "score"), style = "profiles")
 ```
 
+A border is estimated from one sample. With `n_boot`, each resample refits the
+clustering (as in `uncertainty()` below), and the map shows a dashed band with
+the 95% bootstrap interval of each border, also written in brackets. When the
+triangle sits inside a band, the label says "inside band": with another sample,
+the observation could be on either side.
+
+```{r, fig.height = 6.5}
+plot(ceterisparibus(fit_km, iris[51, 1:4], n_boot = 200, seed = 1))
+```
+
+Observation 51 is inside every band: its cluster is uncertain whatever the
+feature. Observations far from all bands are secure.
+
 ## Switch points
 
 **What it answers:** what is the smallest change in one feature that would move

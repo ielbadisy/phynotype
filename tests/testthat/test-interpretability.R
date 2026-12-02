@@ -373,3 +373,28 @@ test_that("one-line answers match the data they summarize", {
   top3 <- prof[prof$cluster == "3", ][which.max(abs(prof$z[prof$cluster == "3"])), ]
   expect_match(plotfeatureprofiles(fit)$labels$subtitle, paste0("(^|\n)Cluster 3: ", ifelse(top3$z > 0, "high ", "low "), top3$feature))
 })
+
+test_that("border intervals bracket the borders and appear on the map", {
+  x <- iris[, 1:4]
+  fit <- cluster(x, method = "kmeans", k = 3, seed = 1)
+  plain <- ceterisparibus(fit, x[51, ])
+  expect_null(plain$borders$lower)
+  cp <- ceterisparibus(fit, x[51, ], n_boot = 40, seed = 1)
+  b <- cp$borders
+  expect_equal(b[, names(plain$borders)], plain$borders)
+  v <- (b$left_value + b$right_value) / 2
+  expect_true(all(b$lower <= v & v <= b$upper))
+  expect_true(all(b$present > 0.5 & b$present <= 1))
+  expect_identical(ceterisparibus(fit, x[51, ], n_boot = 40, seed = 1)$borders, b)
+  p <- plot(cp)
+  expect_match(p$labels$subtitle, "bootstrap intervals of the borders \\(40 resamples\\)")
+  txt <- p$layers[[length(p$layers)]]$data
+  expect_match(txt$text[txt$feature == "Petal.Length"], "^4\\.7 to 4\\.73 \\[[0-9.]+, [0-9.]+\\] moves it to cluster 2")
+  now <- p$layers[[length(p$layers) - 1L]]$data
+  expect_true(all(grepl("inside band", now$label)))
+  pdf(NULL); on.exit(dev.off())
+  expect_no_warning(print(p))
+  far <- plot(ceterisparibus(fit, x[1, ], n_boot = 40, seed = 1))
+  expect_false(any(grepl("inside band", far$layers[[length(far$layers) - 1L]]$data$label)))
+  expect_error(ceterisparibus(cluster(dist(x), method = "hclust", k = 3), x[1, ], n_boot = 5), "distance|row-by-feature")
+})
