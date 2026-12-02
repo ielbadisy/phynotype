@@ -205,6 +205,23 @@ head(cert[order(cert$gap), ])
 plot(cert)
 ```
 
+Allocation uncertainty refits the clustering on bootstrap resamples. It gives
+each observation's probability of staying in its cluster, the stability of each
+cluster (Jaccard, Hennig 2007), and intervals for cluster sizes and means.
+
+```{r uncertainty}
+unc <- uncertainty(fit, n_boot = 200, seed = 1)
+unc
+```
+
+```{r plot-uncertainty, fig.height = 4.5}
+plot(unc)
+```
+
+```{r plot-uncertainty-profiles, fig.height = 5}
+plot(unc, type = "profiles")
+```
+
 LIME-style explanations fit local surrogate models around selected
 observations. The plot shows which features pull each observation into its
 cluster, with a trust grade from the local R2.

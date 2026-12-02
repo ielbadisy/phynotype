@@ -17,7 +17,8 @@ build_feature_summary <- function(data, clusters) {
 
 # Cluster means in original units (shares for categories) and standardized by
 # the overall mean and SD; drawn by plotfeatureprofiles().
-build_profile_table <- function(data, clusters) {
+# Numeric matrix for profiles: categories become 0/1 columns, listed in attr "share".
+encode_profile_data <- function(data) {
   share <- character()
   if (is.data.frame(data) && !all(vapply(data, is.numeric, logical(1)))) {
     data <- preparemixeddata(data, center = FALSE, scale = FALSE)
@@ -26,6 +27,12 @@ build_profile_table <- function(data, clusters) {
   }
   data <- as.matrix(data)
   if (is.null(colnames(data))) colnames(data) <- paste0("feature_", seq_len(ncol(data)))
+  structure(data, share = share, phynotype_preprocess = NULL)
+}
+
+build_profile_table <- function(data, clusters) {
+  data <- encode_profile_data(data)
+  share <- attr(data, "share")
   means <- rowsum(data, clusters) / as.vector(table(clusters))
   sds <- apply(data, 2, stats::sd)
   sds[!is.finite(sds) | sds == 0] <- 1

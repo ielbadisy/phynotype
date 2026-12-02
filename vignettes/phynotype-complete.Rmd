@@ -837,6 +837,55 @@ plot(cert)
 
 Each dot is one observation; dots in the grey zone are on a border.
 
+## Allocation uncertainty
+
+**What it answers:** how sure are we of each observation's cluster, which
+clusters are real, and how precisely do we know their profiles?
+
+`certainty()` reads one fit. `uncertainty()` asks what would happen with another
+sample: it refits the clustering on bootstrap resamples, with the same method
+and settings, and assigns every observation with each refit. Refit clusters are
+matched to the original ones by largest overlap. Three results follow.
+
+- **Observations.** The allocation probability $p_{ik}$ is the share of
+  resamples that put observation $i$ in cluster $k$. It is the uncertainty
+  measure, so it has no interval. An observation is `secure` when it stays in
+  its cluster in at least 90% of resamples, `uncertain` from 50%, and
+  `unstable` below.
+- **Clusters.** Stability is the Jaccard similarity between each cluster and its
+  best match on resampled data (Hennig, 2007). Mean values from 0.75 are
+  stable, from 0.85 highly stable; below 0.6 the cluster should not be trusted.
+- **Profiles.** Cluster sizes and means get nonparametric percentile intervals.
+
+The number of clusters stays fixed: the results describe sampling uncertainty
+given `k`. Use at least 1000 resamples for published intervals; 200 is enough
+to explore.
+
+```{r}
+unc <- uncertainty(fit_km, n_boot = 200, seed = 1)
+unc
+head(unc$allocation[order(unc$allocation$p_cluster), ])
+```
+
+```{r, fig.height = 4.5}
+plot(unc)
+```
+
+Each thin bar is one observation, split into the clusters it joins across
+resamples. Solid bars are secure; mixed bars, at the right end of each cluster,
+are the observations to check by hand. Observation 51, which the cluster map
+put on a border, joins cluster 2 in about half of the resamples.
+
+```{r, fig.height = 3.5}
+plot(unc, type = "stability")
+```
+
+```{r, fig.height = 5}
+plot(unc, type = "profiles")
+```
+
+Features whose intervals do not overlap separate the clusters clearly.
+
 ---
 
 # Complete pipeline example
@@ -919,6 +968,9 @@ properties. *Biometrics*, **27**(4), 857--874.
 Huang, Z. (1998). Extensions to the k-means algorithm for clustering large
 data sets with categorical values. *Data Mining and Knowledge Discovery*,
 **2**(3), 283--304.
+
+Hennig, C. (2007). Cluster-wise assessment of cluster stability. *Computational
+Statistics and Data Analysis*, **52**, 258--271.
 
 Hubert, L. and Arabie, P. (1985). Comparing partitions. *Journal of
 Classification*, **2**(1), 193--218.

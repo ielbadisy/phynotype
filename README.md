@@ -402,6 +402,39 @@ plot(cert)
 
 ![](README_files/figure-gfm/plot-certainty-1.png)<!-- -->
 
+Allocation uncertainty refits the clustering on bootstrap resamples. It
+gives each observation’s probability of staying in its cluster, the
+stability of each cluster (Jaccard, Hennig 2007), and intervals for
+cluster sizes and means.
+
+``` r
+unc <- uncertainty(fit, n_boot = 200, seed = 1)
+unc
+#> Allocation uncertainty: kmeans with 200 bootstrap resamples 
+#> 
+#> Observations: 133 secure (>= 90% in their cluster), 16 uncertain, 1 unstable (< 50%)
+#> Agreement with the original clusters (ARI): 0.93 [0.64, 1.00]
+#> 
+#>  cluster size           jaccard           dissolved verdict      
+#>  1       41% [27%, 49%] 0.93 [0.59, 1.00] 0%        highly stable
+#>  2       25% [19%, 40%] 0.91 [0.58, 1.00] 1%        highly stable
+#>  3       33% [26%, 41%] 1.00 [1.00, 1.00] 0%        highly stable
+#> 
+#> Intervals: 95%. Cluster means with intervals: $profiles. Per observation: $allocation.
+```
+
+``` r
+plot(unc)
+```
+
+![](README_files/figure-gfm/plot-uncertainty-1.png)<!-- -->
+
+``` r
+plot(unc, type = "profiles")
+```
+
+![](README_files/figure-gfm/plot-uncertainty-profiles-1.png)<!-- -->
+
 LIME-style explanations fit local surrogate models around selected
 observations. The plot shows which features pull each observation into
 its cluster, with a trust grade from the local R2.

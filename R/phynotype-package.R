@@ -16,8 +16,9 @@
 #'         [predict.cluster_fit()].
 #'   \item **Interpret**: explain the clustering rule with
 #'         [featureimportance()], [limeexplain()], [ceterisparibus()], and
-#'         [switchpoints()], and find borderline observations with
-#'         [certainty()].
+#'         [switchpoints()], find borderline observations with
+#'         [certainty()], and measure allocation uncertainty by resampling
+#'         with [uncertainty()].
 #' }
 #'
 #' All steps operate through S3 generic functions and return structured objects
@@ -75,7 +76,7 @@
 #'
 #' @seealso [cluster()], [metacluster()], [validate()], [explore()],
 #'   [predict.cluster_fit()], [featureimportance()], [limeexplain()],
-#'   [ceterisparibus()], [switchpoints()], [certainty()]
+#'   [ceterisparibus()], [switchpoints()], [certainty()], [uncertainty()]
 #'
 #' @docType package
 #' @name phynotype-package

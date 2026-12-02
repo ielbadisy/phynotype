@@ -21,8 +21,9 @@ two-dimensional embeddings with \code{\link[=explore]{explore()}}.
 \code{\link[=predict.cluster_fit]{predict.cluster_fit()}}.
 \item \strong{Interpret}: explain the clustering rule with
 \code{\link[=featureimportance]{featureimportance()}}, \code{\link[=limeexplain]{limeexplain()}}, \code{\link[=ceterisparibus]{ceterisparibus()}}, and
-\code{\link[=switchpoints]{switchpoints()}}, and find borderline observations with
-\code{\link[=certainty]{certainty()}}.
+\code{\link[=switchpoints]{switchpoints()}}, find borderline observations with
+\code{\link[=certainty]{certainty()}}, and measure allocation uncertainty by resampling
+with \code{\link[=uncertainty]{uncertainty()}}.
 }
 
 All steps operate through S3 generic functions and return structured objects
@@ -87,7 +88,7 @@ properties. \emph{Biometrics}, \strong{27}(4), 857–874.
 \seealso{
 \code{\link[=cluster]{cluster()}}, \code{\link[=metacluster]{metacluster()}}, \code{\link[=validate]{validate()}}, \code{\link[=explore]{explore()}},
 \code{\link[=predict.cluster_fit]{predict.cluster_fit()}}, \code{\link[=featureimportance]{featureimportance()}}, \code{\link[=limeexplain]{limeexplain()}},
-\code{\link[=ceterisparibus]{ceterisparibus()}}, \code{\link[=switchpoints]{switchpoints()}}, \code{\link[=certainty]{certainty()}}
+\code{\link[=ceterisparibus]{ceterisparibus()}}, \code{\link[=switchpoints]{switchpoints()}}, \code{\link[=certainty]{certainty()}}, \code{\link[=uncertainty]{uncertainty()}}
 }
 \author{
 \strong{Maintainer}: Imad El Badisy \email{elbadisyimad@gmail.com}
