@@ -147,6 +147,14 @@ data.frame(
 
 ## Interpretability
 
+`interpret()` is one entry point: pick the question with `type` (`"map"`,
+`"switch"`, `"lime"`, `"certainty"`, `"importance"`, `"uncertainty"`). The
+functions below can also be called directly.
+
+```{r interpret}
+interpret(fit, iris[51, 1:4], type = "switch")
+```
+
 Global permutation importance estimates which features the fitted clustering
 rule relies on most.
 

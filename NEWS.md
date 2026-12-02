@@ -1,5 +1,6 @@
 # phynotype 0.6.4.9000
 
+* New `interpret(object, new_data, type)`: one entry point that picks the interpretation tool by the question it answers (`"map"`, `"switch"`, `"lime"`, `"certainty"`, `"importance"`, `"uncertainty"`) and passes further arguments on. The underlying functions are unchanged.
 * `uncertainty()` accepts `metacluster()` fits: each resample reruns the ensemble and cuts the consensus tree at the original number of clusters; allocation probabilities use the resamples that contain each observation. In the allocation plot, each observation's own cluster is now at the bottom of its bar.
 * `validate()` now fills the `scale` and `direction` columns for every metric (`ari`, `nmi`, `bootstrap_ari`, `bootstrap_ari_sd`, `pairwise_partition_agreement` were `NA`). The scale of `bootstrap_ari` is now "at most 1", since the ARI can be negative.
 * `ceterisparibus()` gains `n_boot`, `level`, and `seed`: with `n_boot > 0`, each continuous border gets a bootstrap percentile interval (`lower`, `upper`) and the share of resamples that have it (`present`). The cluster map draws each interval as a dashed band, writes it in brackets in the sentence, and marks an observation that sits inside a band ("inside band").

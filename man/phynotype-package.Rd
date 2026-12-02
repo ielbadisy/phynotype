@@ -19,7 +19,7 @@ using \code{\link[=validate]{validate()}}.
 two-dimensional embeddings with \code{\link[=explore]{explore()}}.
 \item \strong{Predict}: assign new observations to learned clusters with
 \code{\link[=predict.cluster_fit]{predict.cluster_fit()}}.
-\item \strong{Interpret}: explain the clustering rule with
+\item \strong{Interpret}: start from \code{\link[=interpret]{interpret()}}, or explain the clustering rule with
 \code{\link[=featureimportance]{featureimportance()}}, \code{\link[=limeexplain]{limeexplain()}}, \code{\link[=ceterisparibus]{ceterisparibus()}}, and
 \code{\link[=switchpoints]{switchpoints()}}, find borderline observations with
 \code{\link[=certainty]{certainty()}}, and measure allocation uncertainty by resampling
@@ -88,7 +88,7 @@ properties. \emph{Biometrics}, \strong{27}(4), 857–874.
 \seealso{
 \code{\link[=cluster]{cluster()}}, \code{\link[=metacluster]{metacluster()}}, \code{\link[=validate]{validate()}}, \code{\link[=explore]{explore()}},
 \code{\link[=predict.cluster_fit]{predict.cluster_fit()}}, \code{\link[=featureimportance]{featureimportance()}}, \code{\link[=limeexplain]{limeexplain()}},
-\code{\link[=ceterisparibus]{ceterisparibus()}}, \code{\link[=switchpoints]{switchpoints()}}, \code{\link[=certainty]{certainty()}}, \code{\link[=uncertainty]{uncertainty()}}
+\code{\link[=ceterisparibus]{ceterisparibus()}}, \code{\link[=switchpoints]{switchpoints()}}, \code{\link[=certainty]{certainty()}}, \code{\link[=uncertainty]{uncertainty()}}, \code{\link[=interpret]{interpret()}}
 }
 \author{
 \strong{Maintainer}: Imad El Badisy \email{elbadisyimad@gmail.com}
