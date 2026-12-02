@@ -14,7 +14,7 @@
 #'         two-dimensional embeddings with [explore()].
 #'   \item **Predict**: assign new observations to learned clusters with
 #'         [predict.cluster_fit()].
-#'   \item **Interpret**: explain the clustering rule with
+#'   \item **Interpret**: start from [interpret()], or explain the clustering rule with
 #'         [featureimportance()], [limeexplain()], [ceterisparibus()], and
 #'         [switchpoints()], find borderline observations with
 #'         [certainty()], and measure allocation uncertainty by resampling
@@ -76,7 +76,7 @@
 #'
 #' @seealso [cluster()], [metacluster()], [validate()], [explore()],
 #'   [predict.cluster_fit()], [featureimportance()], [limeexplain()],
-#'   [ceterisparibus()], [switchpoints()], [certainty()], [uncertainty()]
+#'   [ceterisparibus()], [switchpoints()], [certainty()], [uncertainty()], [interpret()]
 #'
 #' @docType package
 #' @name phynotype-package
