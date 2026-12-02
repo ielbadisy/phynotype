@@ -17,8 +17,8 @@
     .Call(`_phynotype_kmm_wdist_cpp`, xn, xc, pn, pc, n, k, wn, wc)
 }
 
-.kmm_latent_cpp <- function(xn, xc, nlev, n, k, init, cem, max_iter, tol) {
-    .Call(`_phynotype_kmm_latent_cpp`, xn, xc, nlev, n, k, init, cem, max_iter, tol)
+.kmm_latent_cpp <- function(xn, xc, nlev, n, k, init, cem, max_iter, tol, lam0, transform) {
+    .Call(`_phynotype_kmm_latent_cpp`, xn, xc, nlev, n, k, init, cem, max_iter, tol, lam0, transform)
 }
 
 .kmm_latent_post_cpp <- function(xn, xc, nlev, n, mu, s2, modes, eps, pi) {

@@ -340,13 +340,56 @@ static double estep(const std::vector<double>& lp, int n, int k, bool cem, std::
   return ll;
 }
 
+// Yeo-Johnson transform and the log-Jacobian term (l - 1) sign(z) log(1 + |z|) of one value
+static inline double yj(double z, double l) {
+  if (z >= 0) return std::fabs(l) < 1e-8 ? std::log1p(z) : (std::pow(z + 1, l) - 1) / l;
+  return std::fabs(l - 2) < 1e-8 ? -std::log1p(-z) : -(std::pow(1 - z, 2 - l) - 1) / (2 - l);
+}
+// profile log-likelihood of variable j at transform l given posteriors t: cluster means, common variance
+static double yj_profile(const double* z, int n, int k, const std::vector<double>& t, double l, double sj) {
+  std::vector<double> sw(k, 0.0), sx(k, 0.0), y(n);
+  int no = 0;
+  for (int i = 0; i < n; ++i) { if (ISNAN(z[i])) continue; ++no; y[i] = yj(z[i], l);
+    for (int g = 0; g < k; ++g) { double w = t[(size_t) i * k + g]; sw[g] += w; sx[g] += w * y[i]; } }
+  for (int g = 0; g < k; ++g) sx[g] = sw[g] > 0 ? sx[g] / sw[g] : 0.0;
+  double ss = 0.0;
+  for (int i = 0; i < n; ++i) { if (ISNAN(z[i])) continue;
+    for (int g = 0; g < k; ++g) { double d = y[i] - sx[g]; ss += t[(size_t) i * k + g] * d * d; } }
+  return -0.5 * no * std::log(std::max(ss / no, 1e-12)) + (l - 1) * sj;
+}
+// golden-section maximisation of the profile over [-2, 4]
+static double yj_update(const double* z, int n, int k, const std::vector<double>& t, double sj) {
+  const double r = (std::sqrt(5.0) - 1) / 2;
+  double a = -2, b = 4, c = b - r * (b - a), d = a + r * (b - a);
+  double fc = yj_profile(z, n, k, t, c, sj), fd = yj_profile(z, n, k, t, d, sj);
+  for (int it = 0; it < 40; ++it) {
+    if (fc > fd) { b = d; d = c; fd = fc; c = b - r * (b - a); fc = yj_profile(z, n, k, t, c, sj); }
+    else { a = c; c = d; fc = fd; d = a + r * (b - a); fd = yj_profile(z, n, k, t, d, sj); }
+  }
+  return (a + b) / 2;
+}
+
 // nstart runs from the rows in `init` (nstart x k, 0-based) as initial centres; numeric data standardised
 // in R (initial variances 1). Stops when the relative change of the log-likelihood is below tol.
 // [[Rcpp::export(name = ".kmm_latent_cpp")]]
 List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int n, int k, IntegerMatrix init,
-                    bool cem, int max_iter, double tol) {
+                    bool cem, int max_iter, double tol, NumericVector lam0, bool transform) {
+  // with transform, xn holds the standardised values z and the model is fitted to yj(z, lambda_j), lambda_j
+  // re-estimated at every M-step (generalised EM); the log-likelihood includes the Jacobian
   Latent M(xn, xc, nlev, n, k);
   const int p = M.p, q = M.q;
+  const double* zp = xn.begin();
+  std::vector<double> ybuf(transform ? (size_t) n * p : 0), lam(lam0.begin(), lam0.end()), sj(p, 0.0);
+  auto retransform = [&]() {
+    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) {
+      double z = zp[i + (size_t) j * n]; ybuf[i + (size_t) j * n] = ISNAN(z) ? NA_REAL : yj(z, lam[j]); }
+  };
+  if (transform) {
+    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) { double z = zp[i + (size_t) j * n];
+      if (!ISNAN(z)) sj[j] += (z >= 0 ? 1 : -1) * std::log1p(std::fabs(z)); }
+    retransform(); M.xn = ybuf.data();
+  }
+  auto jacobian = [&]() { double s = 0.0; if (transform) for (int j = 0; j < p; ++j) s += (lam[j] - 1) * sj[j]; return s; };
   std::vector<double> cmean(p, 0.0); std::vector<int> nobs_n(p, 0), nobs_c(q, 0), cmode(q, 1);
   for (int j = 0; j < p; ++j) {
     for (int i = 0; i < n; ++i) if (!ISNAN(M.X(i, j))) { cmean[j] += M.X(i, j); ++nobs_n[j]; }
@@ -360,6 +403,7 @@ List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int 
   std::vector<double> lp((size_t) n * k), t((size_t) n * k);
   double best = R_NegInf; List out;
   for (int s = 0; s < init.nrow(); ++s) {
+    if (transform && s > 0) { lam.assign(lam0.begin(), lam0.end()); retransform(); }
     for (int g = 0; g < k; ++g) {
       int r = init(s, g);
       for (int j = 0; j < p; ++j) M.mu[(size_t) g * p + j] = ISNAN(M.X(r, j)) ? cmean[j] : M.X(r, j);
@@ -371,9 +415,13 @@ List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int 
     double ll = R_NegInf, old = R_NegInf; int it;
     for (it = 1; it <= max_iter; ++it) {
       M.logdens(lp);
-      ll = estep(lp, n, k, cem, t);
+      ll = estep(lp, n, k, cem, t) + jacobian();
       if (std::fabs(ll - old) < tol * std::fabs(ll)) break;
       old = ll;
+      if (transform) {                                     // transform step, then the closed-form M-step
+        for (int j = 0; j < p; ++j) lam[j] = yj_update(zp + (size_t) j * n, n, k, t, sj[j]);
+        retransform();
+      }
       std::vector<double> nk(k, 0.0);                      // M-step, all closed form
       for (int i = 0; i < n; ++i) for (int g = 0; g < k; ++g) nk[g] += t[(size_t) i * k + g];
       for (int g = 0; g < k; ++g) M.pi[g] = std::max(nk[g] / n, 1e-12);
@@ -410,7 +458,8 @@ List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int 
                                     for (int j = 0; j < q; ++j) A(g, j) = M.a[(size_t) g * q + j]; }
       out = List::create(_["posterior"] = T, _["pi"] = NumericVector(M.pi.begin(), M.pi.end()), _["mu"] = MU,
                          _["s2"] = NumericVector(M.s2.begin(), M.s2.end()), _["modes"] = A,
-                         _["eps"] = NumericVector(M.eps.begin(), M.eps.end()), _["loglik"] = ll, _["iterations"] = it);
+                         _["eps"] = NumericVector(M.eps.begin(), M.eps.end()), _["loglik"] = ll, _["iterations"] = it,
+                         _["lambda"] = NumericVector(lam.begin(), lam.end()));
     }
   }
   return out;

@@ -28,8 +28,13 @@ validate_kmm_params <- function(data, params) {
 #' \eqn{\log\{(1 - \varepsilon_j)(L_j - 1)/\varepsilon_j\}}. Missing values
 #' (assumed missing at random) drop out of each observation's likelihood, the
 #' exact marginal likelihood under conditional independence; a row with no
-#' observed value gets the proportions as posterior. Starts are k-means++
-#' seedings. The fit returns posterior probabilities, parameters,
+#' observed value gets the proportions as posterior. By default
+#' (`transform = "yj"`), each standardised numeric variable enters through a
+#' Yeo-Johnson transform whose parameter is re-estimated at every M-step
+#' (generalised EM, likelihood including the Jacobian), starting from its
+#' marginal estimate. Without it, a Gaussian mixture spends components on the
+#' tails of skewed variables; with Gaussian data the parameters stay close to 1.
+#' Starts are k-means++ seedings. The fit returns posterior probabilities, parameters,
 #' log-likelihood, BIC and ICL.
 #'
 #' The distance versions (`model = "adaptive"` or `"fixed"`) minimize a weighted
@@ -109,7 +114,8 @@ predict_kmm <- function(object, new_data, ...) {
   m <- .kmm_mats(prep$x_num, prep$x_cat, lev)
   if (identical(f$model, "latent")) {
     th <- f$parameters
-    post <- .kmm_latent_post_cpp(m$num, m$cat, m$nlev, m$n, th$mu, th$s2, th$modes, th$eps, th$pi)
+    xn <- if (is.null(th$yj)) m$num else .kmm_yj_mat(m$num, th$yj)
+    post <- .kmm_latent_post_cpp(xn, m$cat, m$nlev, m$n, th$mu, th$s2, th$modes, th$eps, th$pi)
     colnames(post) <- paste0("cluster_", seq_len(f$k))
     return(new_cluster_prediction(clusters = max.col(post, ties.method = "first"), membership = post,
                                   distances = NULL, method = object$method, prediction_type = "posterior"))
@@ -124,10 +130,11 @@ predict_kmm <- function(object, new_data, ...) {
 
 kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-6, scale_numeric = TRUE,
                 center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL,
-                model = c("latent", "adaptive", "fixed"), algo = c("EM", "CEM"), engine = c("cpp", "r")) {
+                model = c("latent", "adaptive", "fixed"), algo = c("EM", "CEM"), transform = c("yj", "none"),
+                engine = c("cpp", "r")) {
   center_num <- match.arg(center_num)
   missing <- match.arg(missing)
-  model <- match.arg(model); algo <- match.arg(algo); engine <- match.arg(engine)
+  model <- match.arg(model); algo <- match.arg(algo); transform <- match.arg(transform); engine <- match.arg(engine)
   # the R engine (the implementation of phynotype <= 0.6.4) and median/trimmed centres use the fixed distance
   if (center_num != "mean") engine <- "r"
   if (engine == "r") model <- "fixed"
@@ -154,8 +161,8 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
                num_center = prep$num_center, num_scale = prep$num_scale, factor_levels = lev,
                center_num = center_num, missing = missing, engine = engine, model = model)
   if (model == "latent") {
-    out <- c(.kmm_latent(m, n, as.integer(k), as.integer(nstart), algo, as.integer(iter.max), tol, prep, lev, lambda),
-             base)
+    out <- c(.kmm_latent(m, n, as.integer(k), as.integer(nstart), algo, as.integer(iter.max), tol, prep, lev, lambda,
+                         transform == "yj"), base)
   } else {
     w <- list(num = rep(1, length(prep$num_vars)), cat = rep(lambda, length(lev)))
     if (engine == "cpp") {
@@ -177,7 +184,7 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
              base)
   }
   out$prototypes_original <- .kmm_prototypes_original_scale(out$prototypes, prep$num_center, prep$num_scale,
-                                                            scale_numeric)
+                                                            scale_numeric, out$parameters$yj)
   out$call <- match.call()
   class(out) <- "kmm"
   out
@@ -200,12 +207,15 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
 # Latent KMM fit: EM (or classification EM) of the MIXMOD model [pk, eps_j, lambda B] from nstart
 # k-means++ seedings. Log-likelihood on the original numeric scale (Jacobian of the standardisation added);
 # BIC and ICL count (k - 1) proportions, k p means, p variances and q dispersions.
-.kmm_latent <- function(m, n, k, nstart, algo, iter.max, tol, prep, lev, lambda) {
-  init <- matrix(t(replicate(nstart, .kmm_pp_rows(m, n, k, lambda))) - 1L, nstart)
-  r <- .kmm_latent_cpp(m$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol)
+.kmm_latent <- function(m, n, k, nstart, algo, iter.max, tol, prep, lev, lambda, transform) {
   p <- ncol(m$num); q <- ncol(m$cat); sc <- prep$num_scale
+  transform <- transform && p > 0
+  lam0 <- if (transform) apply(m$num, 2, .kmm_yj_marginal) else rep(1, p)
+  mt <- if (transform) replace(m, "num", list(.kmm_yj_mat(m$num, lam0))) else m
+  init <- matrix(t(replicate(nstart, .kmm_pp_rows(mt, n, k, lambda))) - 1L, nstart)
+  r <- .kmm_latent_cpp(m$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol, lam0, transform)
   ll <- r$loglik - if (p) sum(colSums(!is.na(m$num)) * log(sc)) else 0
-  npar <- (k - 1) + k * p + p + q
+  npar <- (k - 1) + k * p + p + q + if (transform) p else 0
   t <- r$posterior; ent <- -sum(t[t > 0] * log(t[t > 0]))
   cl <- max.col(t, ties.method = "first")
   dimnames(t) <- list(NULL, paste0("cluster_", seq_len(k)))
@@ -213,7 +223,8 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
        prototypes = .kmm_proto_labels(list(num = r$mu, cat = r$modes), lev, prep$num_vars, prep$cat_vars),
        within_components = NULL, posterior = t, algo = algo,
        parameters = list(pi = r$pi, mu = r$mu, s2 = r$s2, modes = r$modes, eps = stats::setNames(r$eps, prep$cat_vars),
-                         sigma2 = stats::setNames(r$s2 * if (p) sc^2 else numeric(0), prep$num_vars)),
+                         sigma2 = stats::setNames(if (transform) r$s2 else r$s2 * sc^2, prep$num_vars),
+                         yj = if (transform) stats::setNames(r$lambda, prep$num_vars)),
        loglik = ll, npar = npar, bic = -2 * ll + npar * log(n), icl = -2 * ll + npar * log(n) + 2 * ent)
 }
 
@@ -257,3 +268,24 @@ lambda_kmm <- function(data, scale_numeric = TRUE) {
   estimate_lambda(prep$x_num, prep$x_cat)
 }
 
+
+# Yeo-Johnson transform (vectorised) and its inverse; columns of a matrix with one parameter each
+.kmm_yj <- function(z, l) {
+  y <- z; pos <- !is.na(z) & z >= 0; neg <- !is.na(z) & z < 0
+  y[pos] <- if (abs(l) < 1e-8) log1p(z[pos]) else ((z[pos] + 1)^l - 1) / l
+  y[neg] <- if (abs(l - 2) < 1e-8) -log1p(-z[neg]) else -((1 - z[neg])^(2 - l) - 1) / (2 - l)
+  y
+}
+.kmm_yj_inv <- function(y, l) {
+  z <- y; pos <- !is.na(y) & y >= 0; neg <- !is.na(y) & y < 0
+  z[pos] <- if (abs(l) < 1e-8) expm1(y[pos]) else (l * y[pos] + 1)^(1 / l) - 1
+  z[neg] <- if (abs(l - 2) < 1e-8) -expm1(-y[neg]) else 1 - (1 - (2 - l) * y[neg])^(1 / (2 - l))
+  z
+}
+.kmm_yj_mat <- function(x, l) { x[] <- vapply(seq_len(ncol(x)), function(j) .kmm_yj(x[, j], l[j]), x[, 1]); x }
+# marginal maximum-likelihood transform parameter of one standardised variable (normal after transform)
+.kmm_yj_marginal <- function(z) {
+  z <- z[!is.na(z)]; sj <- sum(sign(z) * log1p(abs(z)))
+  stats::optimize(function(l) 0.5 * length(z) * log(mean((.kmm_yj(z, l) - mean(.kmm_yj(z, l)))^2)) - (l - 1) * sj,
+                  c(-2, 4))$minimum
+}

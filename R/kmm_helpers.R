@@ -114,8 +114,13 @@ update_prototypes <- function(x_num, x_cat, cluster, k, center_num = "mean") {
   .kmm_dist(.kmm_mats(x_num, x_cat, lev), .kmm_proto_codes(proto, lev), lambda, missing)
 }
 
-.kmm_prototypes_original_scale <- function(prototypes, num_center, num_scale, scale_numeric) {
+# yj: Yeo-Johnson parameters of a transformed latent fit; the centres (means on the transformed scale)
+# are mapped back through the inverse transform, i.e. to cluster medians under the model
+.kmm_prototypes_original_scale <- function(prototypes, num_center, num_scale, scale_numeric, yj = NULL) {
   proto <- prototypes
+  if (!is.null(yj) && !is.null(proto$num)) {
+    proto$num[] <- vapply(seq_len(ncol(proto$num)), function(j) .kmm_yj_inv(proto$num[, j], yj[j]), proto$num[, 1])
+  }
   if (scale_numeric && !is.null(proto$num) && !is.null(num_center) && !is.null(num_scale)) {
     proto$num <- sweep(proto$num, 2L, num_scale, `*`)
     proto$num <- sweep(proto$num, 2L, num_center, `+`)

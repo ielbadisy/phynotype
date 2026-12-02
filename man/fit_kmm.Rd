@@ -25,8 +25,13 @@ learned weights \eqn{1/\sigma_j^2} and
 \eqn{\log\{(1 - \varepsilon_j)(L_j - 1)/\varepsilon_j\}}. Missing values
 (assumed missing at random) drop out of each observation's likelihood, the
 exact marginal likelihood under conditional independence; a row with no
-observed value gets the proportions as posterior. Starts are k-means++
-seedings. The fit returns posterior probabilities, parameters,
+observed value gets the proportions as posterior. By default
+(\code{transform = "yj"}), each standardised numeric variable enters through a
+Yeo-Johnson transform whose parameter is re-estimated at every M-step
+(generalised EM, likelihood including the Jacobian), starting from its
+marginal estimate. Without it, a Gaussian mixture spends components on the
+tails of skewed variables; with Gaussian data the parameters stay close to 1.
+Starts are k-means++ seedings. The fit returns posterior probabilities, parameters,
 log-likelihood, BIC and ICL.
 }
 \details{
