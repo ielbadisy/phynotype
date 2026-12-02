@@ -5,3 +5,6 @@
 *.tar.gz
 *.html
 vignettes/.Rhistory
+src/*.o
+src/*.so
+src/*.dll

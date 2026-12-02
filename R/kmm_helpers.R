@@ -53,85 +53,65 @@
   if (ncol(x_num) > 0L) nrow(x_num) else nrow(x_cat)
 }
 
-.kmm_data_matrices <- function(x_num, x_cat, n = .kmm_n(x_num, x_cat)) {
-  x_num_m <- if (ncol(x_num) > 0L) as.matrix(x_num) else matrix(numeric(0), nrow = n, ncol = 0L)
-  x_cat_m <- if (ncol(x_cat) > 0L) {
-    matrix(as.character(as.matrix(x_cat)), nrow = nrow(x_cat), ncol = ncol(x_cat),
-           dimnames = dimnames(as.matrix(x_cat)))
-  } else {
-    matrix(character(0), nrow = n, ncol = 0L)
-  }
-  list(x_num = x_num_m, x_cat = x_cat_m)
+# Numeric block as a double matrix and categorical block as integer codes against `lev`
+.kmm_codes <- function(x, lev) {
+  m <- matrix(NA_integer_, NROW(x), length(lev))
+  for (j in seq_along(lev)) m[, j] <- match(as.character(x[, j]), lev[[j]])
+  m
 }
 
-.kmm_proto_matrices <- function(proto, k) {
-  proto_num <- if (!is.null(proto$num) && ncol(proto$num) > 0L) {
-    as.matrix(proto$num)
-  } else {
-    matrix(numeric(0), nrow = k, ncol = 0L)
+.kmm_num <- function(x) {
+  m <- if (is.null(x)) matrix(0, 0L, 0L) else as.matrix(x)
+  storage.mode(m) <- "double"
+  m
+}
+
+.kmm_mats <- function(x_num, x_cat, lev) {
+  list(num = .kmm_num(x_num), cat = .kmm_codes(x_cat, lev), nlev = lengths(lev), n = .kmm_n(x_num, x_cat))
+}
+
+.kmm_proto_codes <- function(proto, lev) list(num = .kmm_num(proto$num), cat = .kmm_codes(proto$cat, lev))
+
+.kmm_dist <- function(m, pr, lambda, missing = "pairwise") {
+  .kmm_dist_cpp(m$num, m$cat, pr$num, pr$cat, m$n, max(nrow(pr$num), nrow(pr$cat)), lambda, missing == "fail")
+}
+
+# Prototypes as codes; mode ties go to the first level, as table() + which.max() did
+.kmm_update <- function(m, cluster, k, center_num = "mean") {
+  pr <- .kmm_update_cpp(m$num, m$cat, as.integer(cluster), k, center_num == "mean", m$nlev)
+  if (center_num != "mean" && ncol(m$num)) {
+    pr$num <- do.call(rbind, lapply(seq_len(k), function(g) {
+      apply(m$num[cluster == g, , drop = FALSE], 2L, .kmm_center_value, center_num = center_num)
+    }))
   }
-  proto_cat <- if (!is.null(proto$cat) && ncol(proto$cat) > 0L) {
-    matrix(as.character(proto$cat), nrow = nrow(proto$cat), ncol = ncol(proto$cat),
-           dimnames = dimnames(proto$cat))
-  } else {
-    matrix(character(0), nrow = k, ncol = 0L)
+  pr
+}
+
+.kmm_proto_labels <- function(pr, lev, num_vars, cat_vars) {
+  k <- max(nrow(pr$num), nrow(pr$cat)); rn <- paste0("cluster_", seq_len(k))
+  num <- if (length(num_vars)) matrix(pr$num, k, dimnames = list(rn, num_vars))
+  cat <- if (length(cat_vars)) {
+    matrix(vapply(seq_along(lev), function(j) lev[[j]][pr$cat[, j]], character(k)), k,
+           dimnames = list(rn, cat_vars))
   }
-  list(num = proto_num, cat = proto_cat)
+  list(num = num, cat = cat)
 }
 
 update_prototypes <- function(x_num, x_cat, cluster, k, center_num = "mean") {
-  proto_num <- NULL
-  proto_cat <- NULL
-  if (ncol(x_num) > 0L) {
-    proto_num <- do.call(rbind, lapply(seq_len(k), function(g) {
-      rows <- cluster == g
-      if (!any(rows)) return(rep(NA_real_, ncol(x_num)))
-      vapply(x_num[rows, , drop = FALSE], .kmm_center_value, numeric(1), center_num = center_num)
-    }))
-    colnames(proto_num) <- colnames(x_num)
-    rownames(proto_num) <- paste0("cluster_", seq_len(k))
-  }
-  if (ncol(x_cat) > 0L) {
-    proto_cat <- do.call(rbind, lapply(seq_len(k), function(g) {
-      rows <- cluster == g
-      if (!any(rows)) return(rep(NA_character_, ncol(x_cat)))
-      vapply(x_cat[rows, , drop = FALSE], .kmm_mode_value, character(1))
-    }))
-    colnames(proto_cat) <- colnames(x_cat)
-    rownames(proto_cat) <- paste0("cluster_", seq_len(k))
-  }
-  list(num = proto_num, cat = proto_cat)
+  lev <- lapply(x_cat, function(z) levels(as.factor(z)))
+  pr <- .kmm_update(.kmm_mats(x_num, x_cat, lev), cluster, k, center_num)
+  .kmm_proto_labels(pr, lev, names(x_num), names(x_cat))
 }
 
-.kmm_within_components <- function(x_num, x_cat, cluster, prototypes, lambda) {
-  num <- 0
-  cat <- 0
-  for (g in seq_len(length(unique(cluster)))) {
-    idx <- which(cluster == g)
-    if (length(idx) == 0L) next
-    if (ncol(x_num) > 0L && !is.null(prototypes$num)) {
-      num <- num + sum(rowSums((as.matrix(x_num[idx, , drop = FALSE]) -
-        matrix(prototypes$num[g, ], length(idx), ncol(x_num), byrow = TRUE))^2))
-    }
-    if (ncol(x_cat) > 0L && !is.null(prototypes$cat)) {
-      for (j in seq_len(ncol(x_cat))) {
-        cat <- cat + sum(as.character(x_cat[idx, j]) != as.character(prototypes$cat[g, j]))
-      }
-    }
-  }
+.kmm_within_components <- function(m, cluster, pr, lambda) {
+  num <- if (ncol(m$num)) sum((m$num - pr$num[cluster, , drop = FALSE])^2) else 0
+  cat <- if (ncol(m$cat)) sum(m$cat != pr$cat[cluster, , drop = FALSE]) else 0
   list(numeric = num, categorical = lambda * cat, total = num + lambda * cat)
 }
 
 .kmm_distance_matrix <- function(x_num, x_cat, proto, lambda, missing = "pairwise") {
-  n <- .kmm_n(x_num, x_cat)
-  mats <- .kmm_data_matrices(x_num, x_cat, n = n)
-  .kmm_distance_matrix_mats(mats$x_num, mats$x_cat, proto, lambda, missing)
-}
-
-.kmm_distance_matrix_mats <- function(x_num_m, x_cat_m, proto, lambda, missing = "pairwise") {
-  k <- if (!is.null(proto$num)) nrow(proto$num) else nrow(proto$cat)
-  proto_mats <- .kmm_proto_matrices(proto, k = k)
-  kmm_distance_matrix_cpp(x_num_m, x_cat_m, proto_mats$num, proto_mats$cat, lambda, missing)
+  lev <- lapply(seq_along(x_cat), function(j) levels(factor(c(as.character(x_cat[[j]]), proto$cat[, j]))))
+  .kmm_dist(.kmm_mats(x_num, x_cat, lev), .kmm_proto_codes(proto, lev), lambda, missing)
 }
 
 .kmm_prototypes_original_scale <- function(prototypes, num_center, num_scale, scale_numeric) {
@@ -167,50 +147,4 @@ estimate_lambda <- function(x_num, x_cat) {
   cat_part <- mean(vapply(x_cat, gini, numeric(1)), na.rm = TRUE)
   if (is.na(cat_part) || cat_part <= 0) return(1)
   num_part / cat_part
-}
-
-kmm_distance_matrix_cpp <- function(x_num, x_cat, proto_num, proto_cat, lambda, missing) {
-  k <- if (nrow(proto_num) > 0L) nrow(proto_num) else nrow(proto_cat)
-  n <- if (nrow(x_num) > 0L) nrow(x_num) else nrow(x_cat)
-  d <- matrix(Inf, nrow = n, ncol = k)
-  for (i in seq_len(n)) {
-    d[i, ] <- kmm_distance(i, x_num, x_cat, list(num = proto_num, cat = proto_cat), lambda, missing)
-  }
-  d
-}
-
-kmm_distance <- function(i, x_num, x_cat, proto, lambda, missing = "pairwise") {
-  k <- if (!is.null(proto$num)) nrow(proto$num) else nrow(proto$cat)
-  d <- numeric(k)
-  for (g in seq_len(k)) {
-    d_num <- 0
-    d_cat <- 0
-    observed_weight <- 0
-    total_weight <- 0
-    if (ncol(x_num) > 0L) {
-      xi <- unlist(x_num[i, , drop = FALSE], use.names = FALSE)
-      mu <- proto$num[g, ]
-      obs <- !is.na(xi) & !is.na(mu)
-      if (missing == "fail" && any(!obs)) {
-        stop("Missing values detected; use missing = 'pairwise' or handle missing values before fitting.", call. = FALSE)
-      }
-      d_num <- sum((xi[obs] - mu[obs])^2)
-      observed_weight <- observed_weight + sum(obs)
-      total_weight <- total_weight + length(xi)
-    }
-    if (ncol(x_cat) > 0L) {
-      zi <- as.character(unlist(x_cat[i, , drop = FALSE], use.names = FALSE))
-      mg <- as.character(proto$cat[g, ])
-      obs <- !is.na(zi) & !is.na(mg)
-      if (missing == "fail" && any(!obs)) {
-        stop("Missing values detected; use missing = 'pairwise' or handle missing values before fitting.", call. = FALSE)
-      }
-      d_cat <- sum(zi[obs] != mg[obs])
-      observed_weight <- observed_weight + lambda * sum(obs)
-      total_weight <- total_weight + lambda * length(zi)
-    }
-    raw_d <- d_num + lambda * d_cat
-    d[g] <- if (observed_weight == 0) Inf else raw_d * total_weight / observed_weight
-  }
-  d
 }

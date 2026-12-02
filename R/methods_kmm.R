@@ -67,49 +67,22 @@ fit_kmm <- function(data, params) {
 #' @param new_data Mixed-type data frame.
 #' @keywords internal
 predict_kmm <- function(object, new_data, ...) {
-  info <- object$data_info
+  f <- object$fitted_object
   data <- as.data.frame(new_data, stringsAsFactors = FALSE)
-  expected <- info$feature_names
-  missing_vars <- setdiff(expected, names(data))
-  if (length(missing_vars) > 0L) {
-    stop("`new_data` is missing variables: ", paste(missing_vars, collapse = ", "), call. = FALSE)
-  }
-  data <- data[expected]
-
-  prep <- .kmm_prepare(
-    data,
-    scale_numeric = if (!is.null(object$fitted_object$scale_numeric)) object$fitted_object$scale_numeric else TRUE,
-    num_center = object$fitted_object$num_center,
-    num_scale = object$fitted_object$num_scale,
-    factor_levels = object$fitted_object$factor_levels
-  )
-  dist_mat <- .kmm_distance_matrix(
-    prep$x_num,
-    prep$x_cat,
-    object$fitted_object$prototypes,
-    object$fitted_object$lambda,
-    object$fitted_object$missing
-  )
-  cls <- max.col(-dist_mat, ties.method = "first")
-  new_cluster_prediction(
-    clusters = cls,
-    membership = NULL,
-    distances = sqrt(dist_mat),
-    method = object$method,
-    prediction_type = "nearest_prototype"
-  )
+  miss <- setdiff(object$data_info$feature_names, names(data))
+  if (length(miss)) stop("`new_data` is missing variables: ", paste(miss, collapse = ", "), call. = FALSE)
+  prep <- .kmm_prepare(data[object$data_info$feature_names],
+                       scale_numeric = if (is.null(f$scale_numeric)) TRUE else f$scale_numeric,
+                       num_center = f$num_center, num_scale = f$num_scale, factor_levels = f$factor_levels)
+  lev <- lapply(prep$x_cat, levels)
+  d <- .kmm_dist(.kmm_mats(prep$x_num, prep$x_cat, lev), .kmm_proto_codes(f$prototypes, lev), f$lambda,
+                 f$missing)
+  new_cluster_prediction(clusters = max.col(-d, ties.method = "first"), membership = NULL,
+                         distances = sqrt(d), method = object$method, prediction_type = "nearest_prototype")
 }
 
-kmm <- function(data,
-                k,
-                lambda = "auto",
-                nstart = 10,
-                iter.max = 100,
-                tol = 1e-6,
-                scale_numeric = TRUE,
-                center_num = c("mean", "median", "trimmed"),
-                missing = c("pairwise", "fail"),
-                seed = NULL) {
+kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-6, scale_numeric = TRUE,
+                center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL) {
   center_num <- match.arg(center_num)
   missing <- match.arg(missing)
   data <- .kmm_check_data(data)
@@ -119,98 +92,54 @@ kmm <- function(data,
   if (missing == "fail" && anyNA(data)) {
     stop("Missing values detected; use missing = 'pairwise' or handle missing values before fitting.", call. = FALSE)
   }
-  factor_levels <- lapply(data[prep$cat_vars], function(x) levels(as.factor(x)))
-  if (identical(lambda, "auto")) {
-    lambda <- estimate_lambda(prep$x_num, prep$x_cat)
-  }
+  lev <- lapply(prep$x_cat, levels)
+  if (identical(lambda, "auto")) lambda <- estimate_lambda(prep$x_num, prep$x_cat)
   if (!is.numeric(lambda) || length(lambda) != 1L || is.na(lambda) || lambda < 0) {
     stop("`lambda` must be 'auto' or a single non-negative number.", call. = FALSE)
   }
   if (!is.null(seed)) set.seed(seed)
-
-  x_mats <- .kmm_data_matrices(prep$x_num, prep$x_cat, n = n)
-  best_fit <- NULL
-  best_obj <- Inf
+  m <- .kmm_mats(prep$x_num, prep$x_cat, lev)
+  best <- NULL
   for (s in seq_len(as.integer(nstart))) {
-    fit_s <- kmm_single_start(
-      x_num = prep$x_num,
-      x_cat = prep$x_cat,
-      x_num_m = x_mats$x_num,
-      x_cat_m = x_mats$x_cat,
-      k = as.integer(k),
-      lambda = lambda,
-      iter.max = as.integer(iter.max),
-      tol = tol,
-      center_num = center_num,
-      missing = missing
-    )
-    if (fit_s$objective < best_obj) {
-      best_fit <- fit_s
-      best_obj <- fit_s$objective
-    }
+    fit_s <- kmm_single_start(m, n, as.integer(k), lambda, as.integer(iter.max), tol, center_num, missing)
+    if (is.null(best) || fit_s$objective < best$objective) best <- fit_s
   }
-
-  best_fit$lambda <- lambda
-  best_fit$k <- as.integer(k)
-  best_fit$num_vars <- prep$num_vars
-  best_fit$cat_vars <- prep$cat_vars
-  best_fit$scale_numeric <- scale_numeric
-  best_fit$num_center <- prep$num_center
-  best_fit$num_scale <- prep$num_scale
-  best_fit$factor_levels <- factor_levels
-  best_fit$center_num <- center_num
-  best_fit$missing <- missing
-  best_fit$prototypes_original <- .kmm_prototypes_original_scale(
-    best_fit$prototypes, prep$num_center, prep$num_scale, scale_numeric
-  )
-  best_fit$call <- match.call()
-  class(best_fit) <- "kmm"
-  best_fit
+  out <- c(best[c("cluster", "size")], list(k = as.integer(k), lambda = lambda), best[c("objective", "iterations")],
+           list(prototypes = .kmm_proto_labels(best$prototypes, lev, prep$num_vars, prep$cat_vars),
+                within_components = .kmm_within_components(m, best$cluster, best$prototypes, lambda),
+                num_vars = prep$num_vars, cat_vars = prep$cat_vars,
+                scale_numeric = scale_numeric, num_center = prep$num_center, num_scale = prep$num_scale,
+                factor_levels = lev, center_num = center_num, missing = missing))
+  out$prototypes_original <- .kmm_prototypes_original_scale(out$prototypes, prep$num_center, prep$num_scale,
+                                                            scale_numeric)
+  out$call <- match.call()
+  class(out) <- "kmm"
+  out
 }
 
-kmm_single_start <- function(x_num, x_cat, x_num_m, x_cat_m, k, lambda, iter.max, tol,
-                             center_num, missing) {
-  n <- .kmm_n(x_num, x_cat)
-  init_id <- sample(seq_len(n), k)
-  proto <- list(
-    num = if (ncol(x_num) > 0L) as.matrix(x_num[init_id, , drop = FALSE]) else NULL,
-    cat = if (ncol(x_cat) > 0L) as.matrix(x_cat[init_id, , drop = FALSE]) else NULL
-  )
-  cluster <- rep(NA_integer_, n)
-  old_objective <- Inf
-  objective <- Inf
+# One Lloyd-type run from k random rows. Distances and prototype updates run in C++; the random
+# tie-breaking stays in max.col() so the random stream matches the original R implementation.
+kmm_single_start <- function(m, n, k, lambda, iter.max, tol, center_num, missing) {
+  init <- sample(seq_len(n), k)
+  pr <- list(num = m$num[init, , drop = FALSE], cat = m$cat[init, , drop = FALSE])
+  cluster <- rep(NA_integer_, n); old <- Inf; idx <- seq_len(n)
   for (iter in seq_len(iter.max)) {
-    dist_mat <- .kmm_distance_matrix_mats(x_num_m, x_cat_m, proto, lambda, missing)
-    if (any(!is.finite(apply(dist_mat, 1L, min)))) {
-      stop("At least one observation has no observed distance components.", call. = FALSE)
-    }
-    new_cluster <- max.col(-dist_mat, ties.method = "random")
-    objective <- sum(dist_mat[cbind(seq_len(n), new_cluster)])
-    empty <- which(tabulate(new_cluster, nbins = k) == 0L)
-    if (length(empty) > 0L) {
-      far <- order(apply(dist_mat, 1L, min), decreasing = TRUE)[seq_along(empty)]
-      for (j in seq_along(empty)) new_cluster[far[j]] <- empty[j]
-    }
-    proto <- update_prototypes(x_num, x_cat, new_cluster, k, center_num)
-    if (identical(new_cluster, cluster) || abs(old_objective - objective) < tol) {
-      cluster <- new_cluster
+    d <- .kmm_dist(m, pr, lambda, missing)
+    dmin <- d[cbind(idx, max.col(-d, ties.method = "first"))]
+    if (any(!is.finite(dmin))) stop("At least one observation has no observed distance components.", call. = FALSE)
+    new <- max.col(-d, ties.method = "random")
+    objective <- sum(d[cbind(idx, new)])
+    empty <- which(tabulate(new, nbins = k) == 0L)
+    if (length(empty)) new[order(dmin, decreasing = TRUE)[seq_along(empty)]] <- empty
+    pr <- .kmm_update(m, new, k, center_num)
+    if (identical(new, cluster) || abs(old - objective) < tol) {
+      cluster <- new
       break
     }
-    cluster <- new_cluster
-    old_objective <- objective
+    cluster <- new; old <- objective
   }
-  prototypes <- update_prototypes(x_num, x_cat, cluster, k, center_num)
-  within_components <- .kmm_within_components(x_num, x_cat, cluster, prototypes, lambda)
-  list(
-    cluster = cluster,
-    size = as.integer(tabulate(cluster, nbins = k)),
-    k = k,
-    lambda = lambda,
-    objective = objective,
-    iterations = iter,
-    prototypes = prototypes,
-    within_components = within_components
-  )
+  list(cluster = cluster, size = tabulate(cluster, nbins = k), objective = objective, iterations = iter,
+       prototypes = pr)
 }
 
 #' Estimate the KMM lambda weight
@@ -223,37 +152,3 @@ lambda_kmm <- function(data, scale_numeric = TRUE) {
   estimate_lambda(prep$x_num, prep$x_cat)
 }
 
-estimate_lambda <- function(x_num, x_cat) {
-  num_part <- 1
-  if (ncol(x_num) > 0L) {
-    num_part <- mean(vapply(x_num, stats::var, numeric(1), na.rm = TRUE), na.rm = TRUE)
-  }
-  if (ncol(x_cat) == 0L) return(0)
-  gini <- function(z) {
-    p <- prop.table(table(z, useNA = "no"))
-    if (length(p) == 0L) return(NA_real_)
-    1 - sum(p^2)
-  }
-  cat_part <- mean(vapply(x_cat, gini, numeric(1)), na.rm = TRUE)
-  if (is.na(cat_part) || cat_part <= 0) return(1)
-  num_part / cat_part
-}
-
-.kmm_within_components <- function(x_num, x_cat, cluster, prototypes, lambda) {
-  num <- 0
-  cat <- 0
-  for (g in seq_len(length(unique(cluster)))) {
-    idx <- which(cluster == g)
-    if (length(idx) == 0L) next
-    if (ncol(x_num) > 0L && !is.null(prototypes$num)) {
-      num <- num + sum(rowSums((as.matrix(x_num[idx, , drop = FALSE]) -
-        matrix(prototypes$num[g, ], length(idx), ncol(x_num), byrow = TRUE))^2))
-    }
-    if (ncol(x_cat) > 0L && !is.null(prototypes$cat)) {
-      for (j in seq_len(ncol(x_cat))) {
-        cat <- cat + sum(as.character(x_cat[idx, j]) != as.character(prototypes$cat[g, j]))
-      }
-    }
-  }
-  list(numeric = num, categorical = lambda * cat, total = num + lambda * cat)
-}

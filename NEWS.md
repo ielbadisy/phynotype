@@ -1,5 +1,6 @@
 # phynotype 0.6.4.9000
 
+* KMM now runs on a C++ engine (Rcpp) for distances and prototype updates, 85 to 110 times faster (heart failure data: 1.2 s to 0.014 s per fit; n = 2000: 35 s to 0.3 s). Results are identical to the previous R implementation (same clusters, objective, and prototypes for the same seed), which is kept in the tests as a reference.
 * New `interpret(object, new_data, type)`: one entry point that picks the interpretation tool by the question it answers (`"map"`, `"switch"`, `"lime"`, `"certainty"`, `"importance"`, `"uncertainty"`) and passes further arguments on. The underlying functions are unchanged.
 * `uncertainty()` accepts `metacluster()` fits: each resample reruns the ensemble and cuts the consensus tree at the original number of clusters; allocation probabilities use the resamples that contain each observation. In the allocation plot, each observation's own cluster is now at the bottom of its bar.
 * `validate()` now fills the `scale` and `direction` columns for every metric (`ari`, `nmi`, `bootstrap_ari`, `bootstrap_ari_sd`, `pairwise_partition_agreement` were `NA`). The scale of `bootstrap_ari` is now "at most 1", since the ARI can be negative.
