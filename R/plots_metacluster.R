@@ -33,7 +33,7 @@ plotconsensus.metacluster_fit <- function(x, data = NULL, embedding = c("auto", 
   if (is.null(labels)) {
     labels <- list(x = "PC1", y = "PC2")
   }
-  embedding_plot(exp$plot_data, labels, "Consensus clusters")
+  embedding_plot(exp$plot_data, labels, "Which observations group together across methods?")
 }
 
 #' Plot the co-association matrix
@@ -77,8 +77,8 @@ plotcoassoc.metacluster_fit <- function(x, ...) {
     ggplot2::geom_hline(yintercept = cuts, colour = "white", linewidth = 0.4) +
     ggplot2::geom_vline(xintercept = cuts, colour = "white", linewidth = 0.4) +
     ggplot2::labs(
-      title = "Co-association matrix",
-      subtitle = paste0("Ordered by consensus cluster (k = ", x$final_k, "); lines mark cluster boundaries"),
+      title = "How consistently are observations grouped together?",
+      subtitle = paste0("Share of partitions that group each pair; dark blocks = stable clusters (k = ", x$final_k, ")"),
       x = "Observation", y = "Observation", fill = "Co-association"
     ) +
     ggplot2::scale_fill_viridis_c(direction = -1, limits = c(0, 1)) +

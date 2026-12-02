@@ -6,7 +6,7 @@ test_that("plot_silhouette returns a ggplot with one segment per observation", {
   expect_s3_class(p, "ggplot")
   expect_true(inherits(p$layers[[1]]$geom, "GeomSegment"))
   expect_equal(nrow(p$data), nrow(iris))
-  expect_equal(p$labels$title, "Silhouette widths")
+  expect_equal(p$labels$title, "How well does each observation fit its cluster?")
 })
 
 test_that("plot.cluster_fit dispatches to plot_clusters", {
@@ -14,7 +14,7 @@ test_that("plot.cluster_fit dispatches to plot_clusters", {
   p <- plot(fit)
 
   expect_s3_class(p, "ggplot")
-  expect_equal(p$labels$title, "Cluster embedding")
+  expect_equal(p$labels$title, "Which observations group together?")
 })
 
 test_that("plotsilhouette sorts widths within clusters", {

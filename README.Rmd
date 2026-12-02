@@ -167,22 +167,18 @@ plot(imp, type = "cluster")
 ```
 
 Ceteris paribus profiles show where an observation would change cluster when one
-feature varies and the others are held fixed. The background is the assigned
-cluster, so a color change is a switch.
+feature varies and the others are held fixed. The plot is a cluster map: each bar
+is one feature, the color is the cluster at each value, the triangle is the
+observation now, and the sentence gives the closest move.
 
 ```{r ceteris-paribus}
-cp <- ceterisparibus(
-  fit,
-  iris[c(1, 51), 1:4],
-  features = c("Petal.Length", "Petal.Width"),
-  target = "score"
-)
+cp <- ceterisparibus(fit, iris[51, 1:4])
 
 cp
 head(cp$profiles)
 ```
 
-```{r plot-ceteris-paribus}
+```{r plot-ceteris-paribus, fig.height = 6}
 plot(cp)
 ```
 
@@ -205,8 +201,13 @@ cert <- certainty(fit)
 head(cert[order(cert$gap), ])
 ```
 
+```{r plot-certainty, fig.height = 4}
+plot(cert)
+```
+
 LIME-style explanations fit local surrogate models around selected
-observations.
+observations. The plot shows which features pull each observation into its
+cluster, with a trust grade from the local R2.
 
 ```{r lime-explain}
 lx <- limeexplain(
@@ -221,7 +222,7 @@ lx
 lx$explanations
 ```
 
-```{r plot-lime-explain}
+```{r plot-lime-explain, fig.height = 6}
 plot(lx)
 ```
 

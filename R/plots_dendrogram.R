@@ -34,18 +34,18 @@ plotdendrogram.cluster_fit <- function(x, ...) {
   if (!inherits(hc, "hclust")) {
     stop("`plotdendrogram()` is only available for hierarchical fits.", call. = FALSE)
   }
-  draw_dendrogram(hc, x$clusters, main = "Cluster dendrogram", ...)
+  draw_dendrogram(hc, x$clusters, main = "How do the clusters merge?", ...)
   invisible(hc)
 }
 
 #' @export
 plotdendrogram.metacluster_fit <- function(x, ...) {
-  draw_dendrogram(x$consensus_fit, x$final_clusters, main = "Consensus dendrogram", ...)
+  draw_dendrogram(x$consensus_fit, x$final_clusters, main = "How do the consensus clusters merge?", ...)
   invisible(x$consensus_fit)
 }
 
 draw_dendrogram <- function(hc, cl, main, labels = if (length(cl) > 50L) FALSE else NULL,
-                            xlab = "", sub = "", ...) {
+                            xlab = "", sub = "Boxes = clusters; dashed line = where the tree is cut", ...) {
   graphics::plot(hc, main = main, labels = labels, xlab = xlab, sub = sub, ...)
   k <- length(unique(cl))
   if (k < length(cl)) {

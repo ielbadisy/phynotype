@@ -736,12 +736,13 @@ lx$explanations[, c("observation", "feature", "estimate", "direction")]
 plot(lx)
 ```
 
-The plot shows one panel per explained observation and names the cluster being
-explained. A positive bar means that a higher value of the feature favors that
-cluster, and a negative bar means that a lower value does. Check the local
-$R^2$ before reading the bars: a low value means that a linear model does not
-describe the rule well around that observation. In that case, use the profiles
-and switch points below.
+The plot is a tug of war. Bars on the right are features that keep the
+observation in its cluster when they go up; bars on the left move it out when
+they go up. Each panel grades how far to trust the summary, from the local
+$R^2$: weak below 0.4, moderate below 0.7, good above. Weak bars are faded:
+a linear model does not describe the rule well around that observation, so use
+the cluster map below instead. The signed coefficients are also available with
+`plot(lx, style = "bars")`.
 
 ## Ceteris paribus profiles
 
@@ -769,29 +770,33 @@ threshold?" They are individual diagnostic curves, useful for understanding
 borderline cases and for communicating individual-level model behaviour to
 domain experts.
 
-```{r}
-cp <- ceterisparibus(
-  fit_km,
-  iris[c(1, 51, 101), 1:4],
-  features  = c("Petal.Length", "Petal.Width"),
-  grid_size = 20
-)
+```{r, fig.height = 6}
+cp <- ceterisparibus(fit_km, iris[51, 1:4])
 plot(cp)
 ```
 
-Each panel shows one feature, with one band per observation. The color is the
-assigned cluster, so a color change is a switch point (up to the grid
-resolution). The dashed line marks the observed value. A band of one color is
-also informative: this feature alone cannot move the observation to another
-cluster within the observed range.
+The plot is a cluster map. Read it like a road map:
 
-With `target = "score"`, each observation has its own row of panels, and the
-lines give the score of every cluster. The assigned cluster changes where the
-two highest lines cross. For distance-based methods, the scores show which
-cluster is closer, but they are not calibrated probabilities.
+- each bar is one feature over its observed range, with the other features
+  unchanged;
+- the color is the cluster the observation would be in at that value;
+- the triangle is where the observation is now;
+- black ticks are the borders, with their exact value;
+- the sentence above each bar gives the closest move, in original units and
+  in SD;
+- bars are sorted from the easiest move to features that cannot move the
+  observation alone;
+- a faded color means that the observation is near a border there (the two
+  highest cluster scores are close).
 
-```{r}
-plot(ceterisparibus(fit_km, iris[c(1, 51), 1:4], target = "score"))
+Observation 51 sits on a border: a change of 0.01 SD in `Petal.Length` moves it
+to cluster 2. With several observations, the map has one column per
+observation. The score curves are still available with `style = "profiles"`. For
+distance-based methods, the scores show which cluster is closer, but they are
+not calibrated probabilities.
+
+```{r, fig.height = 6}
+plot(ceterisparibus(fit_km, iris[51, 1:4], target = "score"), style = "profiles")
 ```
 
 ## Switch points
@@ -827,7 +832,10 @@ probabilities, which is on a different scale. The default threshold for
 cert <- certainty(fit_km)
 head(cert[order(cert$gap), ])
 table(cluster = cert$cluster, borderline = cert$borderline)
+plot(cert)
 ```
+
+Each dot is one observation; dots in the grey zone are on a border.
 
 ---
 

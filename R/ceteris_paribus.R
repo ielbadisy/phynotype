@@ -64,7 +64,12 @@
 #'   value at that step, the predicted target (cluster label or score), the
 #'   observed feature value, and the baseline prediction. The `scores` data
 #'   frame holds what `plot()` draws: at each grid point, the assigned cluster
-#'   and the score of every cluster.
+#'   and the score of every cluster. The `borders` data frame gives, for
+#'   numeric features, each change of cluster along the grid: the last value
+#'   in the left cluster (`left_value`), the first value in the right cluster
+#'   (`right_value`), and the two clusters. For continuous features the two
+#'   values are refined to within about 1e-5 of the grid step (`exact = TRUE`);
+#'   for discrete features they are the two grid values on either side.
 #'
 #' @seealso [limeexplain()] for local linear surrogate explanations,
 #'   [featureimportance()] for global permutation importance,
@@ -166,18 +171,39 @@ ceterisparibus <- function(object,
       baseline_value = as.numeric(baseline_value),
       baseline_cluster = as.character(baseline_cluster)
     )
-    list(profile = profile, scores = scores, levels = if (is.numeric(values)) NULL else values)
+    # borders between grid points; continuous features are refined to the exact value
+    cl <- pred$prediction$clusters
+    k <- if (is.numeric(values)) which(cl[-1] != cl[-n]) else integer()
+    exact <- length(unique(training_data[, feature])) > 10L
+    ends <- vapply(k, function(j) {
+      if (exact) refine_border(object, new_data[obs_id, , drop = FALSE], feature, values[j], values[j + 1L])
+      else values[c(j, j + 1L)]
+    }, numeric(2))
+    borders <- data.frame(
+      observation = rep(obs_id, length(k)), feature = rep(feature, length(k)),
+      left_value = ends[1, ], right_value = ends[2, ],
+      left = as.character(cl[k]), right = as.character(cl[k + 1L]), exact = rep(exact, length(k))
+    )
+    list(profile = profile, scores = scores, borders = borders, levels = if (is.numeric(values)) NULL else values)
   }
 
   pieces <- phynotype_map(task_rows, worker, parallel = parallel, cores = cores, workers = workers, progress = progress)
   profiles <- do.call(rbind, lapply(pieces, `[[`, "profile"))
   scores <- do.call(rbind, lapply(pieces, `[[`, "scores"))
+  borders <- do.call(rbind, lapply(pieces, `[[`, "borders"))
+  rownames(borders) <- NULL
   rownames(profiles) <- rownames(scores) <- NULL
   levels <- lapply(pieces[match(features, tasks$feature)], `[[`, "levels")
   new_ceteris_paribus(
     profiles = round_results(profiles),
     scores = scores,
+    borders = borders,
     settings = list(
+      assigned = as.character(baseline_clusters),
+      sds = vapply(features, function(f) {
+        v <- training_data[, f]
+        if (is.numeric(v)) stats::sd(v) else NA_real_
+      }, numeric(1)),
       features = features,
       levels = stats::setNames(levels, features),
       observations = observation_names(new_data),
@@ -194,18 +220,39 @@ ceterisparibus <- function(object,
   )
 }
 
+# Narrow the bracket [a, b] around a change of cluster with three finer grids.
+refine_border <- function(object, row, feature, a, b) {
+  for (r in 1:3) {
+    z <- seq(a, b, length.out = 51L)
+    d <- row[rep(1L, 51L), , drop = FALSE]
+    d[, feature] <- z
+    cl <- stats::predict(object, d)$clusters
+    j <- which(cl != cl[1])[1]
+    if (is.na(j)) break
+    a <- z[j - 1L]; b <- z[j]
+  }
+  c(a, b)
+}
+
 #' Plot ceteris paribus profiles
 #'
-#' Show where an observation would change cluster as one feature varies. The
-#' color of the band is the assigned cluster, so a color change is a switch
-#' point, and the dashed line is the observed value. A band of one color means
-#' that this feature alone does not move the observation.
+#' The default `"map"` style answers one question: what single change of one
+#' feature would move the observation to another cluster? Each bar is one
+#' feature over its observed range, with the other features unchanged. The
+#' color is the cluster the observation would be in at that value, and the
+#' color fades where the observation is close to a border (the gap between the
+#' two highest cluster scores is small). The triangle is the observed value,
+#' black ticks are the borders (with their value for continuous features), and
+#' the sentence above each bar gives the closest move. Bars are sorted from the
+#' smallest move, in SD, to features that cannot move the observation alone.
 #'
-#' With `target = "cluster"` there is one band per observation. With
-#' `target = "score"` there is one row of panels per observation, and the lines
-#' give the score of every cluster (or only of `cluster`, if it was set).
+#' The `"profiles"` style draws the score curves: with `target = "cluster"`
+#' one band per observation, with `target = "score"` the score of every cluster
+#' (or only of `cluster`, if it was set) over a background colored by the
+#' assigned cluster.
 #'
 #' @param x A `ceteris_paribus` object from [ceterisparibus()].
+#' @param style `"map"` (default) or `"profiles"`.
 #' @param ... Unused.
 #'
 #' @return A `ggplot` object.
@@ -214,32 +261,187 @@ ceterisparibus <- function(object,
 #'
 #' @examples
 #' fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
-#' plot(ceterisparibus(fit, iris[c(1, 51, 101), 1:4]))
-#' plot(ceterisparibus(fit, iris[51, 1:4], target = "score"))
-plot.ceteris_paribus <- function(x, ...) {
+#' plot(ceterisparibus(fit, iris[51, 1:4]))
+#' plot(ceterisparibus(fit, iris[c(1, 51), 1:4]))
+#' plot(ceterisparibus(fit, iris[51, 1:4], target = "score"), style = "profiles")
+plot.ceteris_paribus <- function(x, style = c("map", "profiles"), ...) {
+  style <- match.arg(style)
+  if (style == "map") cp_map(x) else cp_profiles(x)
+}
+
+cluster_name <- function(cl) ifelse(cl %in% c("0", "Noise"), "noise", paste("cluster", cl))
+
+# Opaque mix of a color with white: adjacent tiles then join without seams.
+blend_white <- function(col, a) {
+  m <- grDevices::col2rgb(col) / 255
+  grDevices::rgb(t(m * rep(a, each = 3) + (1 - rep(a, each = 3))))
+}
+
+fmt_value <- function(v) trimws(formatC(v, digits = 3, format = "fg"))
+
+# Scores with categorical features moved to positions beyond every numeric
+# value, so one continuous x scale can hold both kinds of panels.
+cp_layout <- function(x) {
   s <- x$settings
   d <- x$scores
-  obs <- paste("Obs.", s$observations)
-  # categorical panels sit beyond every numeric value, so one x scale can label both
-  base <- if (all(lengths(s$levels))) 0 else {
-    num <- d$feature %in% s$features[!lengths(s$levels)]
+  cat_f <- lengths(s$levels) > 0
+  base <- if (all(cat_f)) 0 else {
+    num <- d$feature %in% s$features[!cat_f]
     ceiling(2 * max(abs(unlist(d[num, c("xmin", "xmax", "observed")])), na.rm = TRUE)) + 100
   }
   width <- max(lengths(s$levels)) + 10
-  offset <- ifelse(lengths(s$levels) > 0, base + width * seq_along(s$levels), 0)
+  offset <- ifelse(cat_f, base + width * seq_along(s$levels), 0)
   shift <- offset[match(d$feature, s$features)]
   for (v in c("position", "xmin", "xmax", "observed")) d[[v]] <- d[[v]] + shift
   ticks <- unlist(Map(function(l, o) stats::setNames(o + seq_along(l), l), unname(s$levels), offset))
+  d$assigned <- cluster_factor(d$assigned, s$clusters)
+  d$cluster <- cluster_factor(d$cluster, s$clusters)
+  list(d = d, ticks = ticks, categorical = s$features[cat_f], obs = paste("Obs.", s$observations))
+}
+
+# Closest move of one observation along one feature, as a sentence.
+cp_move <- function(g, x) {
+  s <- x$settings
+  i <- g$observation[1]; f <- as.character(g$feature[1]); now <- s$assigned[i]
+  if (f %in% names(s$levels)[lengths(s$levels) > 0]) {
+    lev <- s$levels[[f]]
+    away <- g[as.character(g$assigned) != now & !duplicated(g$position), ]
+    if (!nrow(away)) return(data.frame(text = "cannot move it alone", ease = Inf))
+    to <- paste0(lev[away$position - min(g$position) + 1L], " (", cluster_name(as.character(away$assigned)), ")")
+    return(data.frame(text = paste("changing it to", paste(to, collapse = " or "), "moves it"), ease = 1e6))
+  }
+  x0 <- g$observed[1]
+  b <- x$borders[x$borders$observation == i & x$borders$feature == f, ]
+  if (!nrow(b)) return(data.frame(text = "cannot move it alone within the observed range", ease = Inf))
+  right <- b$left_value >= x0
+  v <- ifelse(right, b$right_value, b$left_value)
+  j <- which.min(abs(v - x0))
+  change <- (v[j] - x0) / s$sds[[f]]
+  data.frame(
+    text = sprintf("%s to %s moves it to %s (%+.2f SD)", fmt_value(x0), fmt_value(v[j]),
+                   cluster_name(if (right[j]) b$right[j] else b$left[j]), change),
+    ease = abs(change)
+  )
+}
+
+cp_map <- function(x) {
+  s <- x$settings
+  lay <- cp_layout(x)
+  key <- c("observation", "feature", "position")
+  # fade where the two highest cluster scores are close
+  d <- lay$d
+  margin <- stats::aggregate(list(margin = d$score), d[key], function(v) {
+    v <- sort(v, decreasing = TRUE)
+    v[1] - c(v[-1], 0)[1]
+  })
+  band <- merge(d[!duplicated(d[key]), ], margin, by = key)
+  band <- band[order(band$observation, band$feature, band$position), ]
+  moves <- do.call(rbind, lapply(split(band, list(band$observation, band$feature), drop = TRUE), function(g) {
+    data.frame(observation = g$observation[1], feature = g$feature[1], cp_move(g, x))
+  }))
+  ease <- tapply(moves$ease, moves$feature, min)
+  order_f <- names(sort(ease[s$features]))
+  n_obs <- length(lay$obs)
+  panel <- function(o, f) {
+    lab <- if (n_obs > 1L) paste0(lay$obs[o], " (", cluster_name(s$assigned[o]), "): ", f) else f
+    factor(lab, levels = unique(unlist(lapply(order_f, function(ff) {
+      if (n_obs > 1L) paste0(lay$obs, " (", cluster_name(s$assigned), "): ", ff) else ff
+    }))))
+  }
+  band$panel <- panel(band$observation, band$feature)
+  band$fill <- blend_white(cluster_colors(levels(band$assigned))[as.character(band$assigned)],
+                           0.15 + 0.85 * pmin(pmax(band$margin, 0), 1))
+  band$xmax <- band$xmax + 0.004 * (band$xmax - band$xmin)
+  moves$panel <- panel(moves$observation, moves$feature)
+
+  # name each run of one cluster at its centre, when it is wide enough to hold the name
+  num_band <- band[!band$feature %in% lay$categorical, ]
+  runs <- do.call(rbind, lapply(split(num_band, num_band$panel, drop = TRUE), function(g) {
+    r <- cumsum(c(TRUE, g$assigned[-1] != g$assigned[-nrow(g)]))
+    w <- diff(range(g$xmin, g$xmax))
+    do.call(rbind, lapply(split(g, r), function(h) {
+      data.frame(panel = h$panel[1], assigned = h$assigned[1], x = (min(h$xmin) + max(h$xmax)) / 2,
+                 wide = (max(h$xmax) - min(h$xmin)) / w > 0.08)
+    }))
+  }))
+  cats <- band[band$feature %in% lay$categorical, ]
+  cats$label <- if (nrow(cats)) {
+    paste0(names(lay$ticks)[match(cats$position, lay$ticks)], "\n", cluster_name(as.character(cats$assigned)))
+  } else character()
+  b <- x$borders
+  b$panel <- panel(b$observation, b$feature)
+  b$x <- ifelse(b$exact, b$right_value, (b$left_value + b$right_value) / 2)
+  seen <- band[!duplicated(band$panel), ]
+  seen$label <- ifelse(seen$feature %in% lay$categorical, "now", paste("now", fmt_value(seen$observed)))
+  # categorical observed values were shifted with the positions
+  title <- if (n_obs == 1L) {
+    sprintf("%s is in %s. What single change would move it?", lay$obs, cluster_name(s$assigned))
+  } else {
+    "What single change would move each observation to another cluster?"
+  }
+
+  ggplot2::ggplot() +
+    ggplot2::geom_rect(
+      data = band,
+      ggplot2::aes(xmin = .data[["xmin"]], xmax = .data[["xmax"]], ymin = 0, ymax = 1, fill = .data[["fill"]])
+    ) +
+    ggplot2::geom_text(
+      data = runs[runs$wide, ], ggplot2::aes(x = .data[["x"]], y = 0.5, label = cluster_name(as.character(.data[["assigned"]]))),
+      size = 3.3, fontface = "bold", color = "grey15"
+    ) +
+    ggplot2::geom_text(
+      data = cats, ggplot2::aes(x = .data[["position"]], y = 0.5, label = .data[["label"]]),
+      size = 3.1, fontface = "bold", color = "grey15", lineheight = 0.9
+    ) +
+    ggplot2::geom_segment(
+      data = cats[cats$position != stats::ave(cats$position, cats$panel, FUN = min), ],
+      ggplot2::aes(x = .data[["xmin"]], xend = .data[["xmin"]], y = 0, yend = 1), color = "white", linewidth = 1.5
+    ) +
+    ggplot2::geom_segment(
+      data = b, ggplot2::aes(x = .data[["x"]], xend = .data[["x"]], y = -0.12, yend = 1.12), linewidth = 0.5
+    ) +
+    ggplot2::geom_text(
+      data = b[b$exact, ], ggplot2::aes(x = .data[["x"]], y = 1.3, label = fmt_value(.data[["x"]])), size = 2.9,
+      check_overlap = TRUE
+    ) +
+    ggplot2::geom_point(
+      data = seen, ggplot2::aes(x = .data[["observed"]], y = -0.3), shape = 17, size = 3.4, na.rm = TRUE
+    ) +
+    ggplot2::geom_text(
+      data = seen, ggplot2::aes(x = .data[["observed"]], y = -0.62, label = .data[["label"]]), size = 2.9, na.rm = TRUE
+    ) +
+    ggplot2::geom_text(
+      data = moves, ggplot2::aes(x = -Inf, y = 1.75, label = .data[["text"]]), hjust = -0.02, size = 3.3
+    ) +
+    ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]]), ncol = n_obs, scales = "free_x") +
+    ggplot2::scale_fill_identity() +
+    ggplot2::scale_x_continuous(breaks = function(lim) if (any(lay$ticks > lim[1] & lay$ticks < lim[2])) NULL else pretty(lim, 5)) +
+    ggplot2::scale_y_continuous(limits = c(-0.8, 2), breaks = NULL) +
+    ggplot2::labs(
+      title = title,
+      subtitle = "Each bar: the cluster at each value of one feature, the others unchanged. Faded = near a border.",
+      x = NULL, y = NULL
+    ) +
+    themephynotype() +
+    ggplot2::theme(
+      axis.line.y = ggplot2::element_blank(), panel.grid = ggplot2::element_blank(),
+      strip.text = ggplot2::element_text(hjust = 0, size = 10)
+    )
+}
+
+cp_profiles <- function(x) {
+  s <- x$settings
+  lay <- cp_layout(x)
+  d <- lay$d
+  ticks <- lay$ticks
+  obs <- lay$obs
   x_breaks <- function(lim) {
     inside <- ticks[ticks > lim[1] & ticks < lim[2]]
     if (length(inside)) unname(inside) else pretty(lim, 4)
   }
   x_labels <- function(b) ifelse(b %in% ticks, names(ticks)[match(b, ticks)], format(b, trim = TRUE, drop0trailing = TRUE))
-
   d$feature <- factor(d$feature, levels = s$features)
   d$row <- factor(obs[d$observation], levels = unique(obs))
-  d$assigned <- cluster_factor(d$assigned, s$clusters)
-  d$cluster <- cluster_factor(d$cluster, s$clusters)
   band <- d[!duplicated(d[c("observation", "feature", "position")]), ]
   seen <- d[!duplicated(d[c("observation", "feature")]), ]
   p <- ggplot2::ggplot() +
@@ -274,7 +476,7 @@ plot.ceteris_paribus <- function(x, ...) {
         ggplot2::scale_y_continuous(breaks = seq_len(n_obs), labels = rev(obs)) +
         ggplot2::facet_wrap(ggplot2::vars(.data[["feature"]]), scales = "free_x") +
         ggplot2::labs(
-          title = "Ceteris paribus profiles",
+          title = "Where does each observation change cluster?",
           subtitle = "Color change = switch to another cluster; dashed line = observed value",
           x = "Feature value", y = NULL
         )
@@ -310,8 +512,9 @@ plot.ceteris_paribus <- function(x, ...) {
       ggplot2::facet_wrap(ggplot2::vars(.data[["feature"]]), scales = "free_x")
     }) +
     ggplot2::labs(
-      title = paste0("Ceteris paribus profiles", if (length(obs) == 1L) paste0(": ", obs)),
-      subtitle = "Background = assigned cluster; dashed line = observed value",
+      title = paste0("How strongly does ", if (length(obs) == 1L) obs else "each observation",
+                     " belong to each cluster?"),
+      subtitle = "Lines = cluster scores; background = assigned cluster; dashed line = observed value",
       x = "Feature value", y = "Cluster score"
     )
 }

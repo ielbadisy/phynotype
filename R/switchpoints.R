@@ -157,7 +157,7 @@ plot.switch_points <- function(x, ...) {
     ggplot2::facet_wrap(ggplot2::vars(.data[["panel"]])) +
     ggplot2::scale_y_discrete(limits = rev(x$settings$features)) +
     ggplot2::labs(
-      title = "Smallest one-feature change that switches the cluster",
+      title = "How far is each observation from another cluster?",
       subtitle = "Other features fixed; searched within the observed range",
       x = "Change needed (SD)", y = NULL
     ) +

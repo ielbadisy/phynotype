@@ -68,7 +68,12 @@ row records: the observation index, the feature being varied, the grid
 value at that step, the predicted target (cluster label or score), the
 observed feature value, and the baseline prediction. The \code{scores} data
 frame holds what \code{plot()} draws: at each grid point, the assigned cluster
-and the score of every cluster.
+and the score of every cluster. The \code{borders} data frame gives, for
+numeric features, each change of cluster along the grid: the last value
+in the left cluster (\code{left_value}), the first value in the right cluster
+(\code{right_value}), and the two clusters. For continuous features the two
+values are refined to within about 1e-5 of the grid step (\code{exact = TRUE});
+for discrete features they are the two grid values on either side.
 }
 \description{
 Compute individual conditional profiles for a fitted clustering rule. A

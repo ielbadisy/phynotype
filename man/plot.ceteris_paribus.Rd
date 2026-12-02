@@ -4,10 +4,12 @@
 \alias{plot.ceteris_paribus}
 \title{Plot ceteris paribus profiles}
 \usage{
-\method{plot}{ceteris_paribus}(x, ...)
+\method{plot}{ceteris_paribus}(x, style = c("map", "profiles"), ...)
 }
 \arguments{
 \item{x}{A \code{ceteris_paribus} object from \code{\link[=ceterisparibus]{ceterisparibus()}}.}
+
+\item{style}{\code{"map"} (default) or \code{"profiles"}.}
 
 \item{...}{Unused.}
 }
@@ -15,18 +17,25 @@
 A \code{ggplot} object.
 }
 \description{
-Show where an observation would change cluster as one feature varies. The
-color of the band is the assigned cluster, so a color change is a switch
-point, and the dashed line is the observed value. A band of one color means
-that this feature alone does not move the observation.
+The default \code{"map"} style answers one question: what single change of one
+feature would move the observation to another cluster? Each bar is one
+feature over its observed range, with the other features unchanged. The
+color is the cluster the observation would be in at that value, and the
+color fades where the observation is close to a border (the gap between the
+two highest cluster scores is small). The triangle is the observed value,
+black ticks are the borders (with their value for continuous features), and
+the sentence above each bar gives the closest move. Bars are sorted from the
+smallest move, in SD, to features that cannot move the observation alone.
 }
 \details{
-With \code{target = "cluster"} there is one band per observation. With
-\code{target = "score"} there is one row of panels per observation, and the lines
-give the score of every cluster (or only of \code{cluster}, if it was set).
+The \code{"profiles"} style draws the score curves: with \code{target = "cluster"}
+one band per observation, with \code{target = "score"} the score of every cluster
+(or only of \code{cluster}, if it was set) over a background colored by the
+assigned cluster.
 }
 \examples{
 fit <- cluster(iris[, 1:4], method = "kmeans", k = 3, seed = 1)
-plot(ceterisparibus(fit, iris[c(1, 51, 101), 1:4]))
-plot(ceterisparibus(fit, iris[51, 1:4], target = "score"))
+plot(ceterisparibus(fit, iris[51, 1:4]))
+plot(ceterisparibus(fit, iris[c(1, 51), 1:4]))
+plot(ceterisparibus(fit, iris[51, 1:4], target = "score"), style = "profiles")
 }

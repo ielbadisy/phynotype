@@ -133,9 +133,9 @@ new_feature_importance <- function(results, summary, by_cluster, settings) {
   )
 }
 
-new_ceteris_paribus <- function(profiles, scores, settings) {
+new_ceteris_paribus <- function(profiles, scores, borders, settings) {
   structure(
-    list(profiles = profiles, scores = scores, settings = settings),
+    list(profiles = profiles, scores = scores, borders = borders, settings = settings),
     class = "ceteris_paribus"
   )
 }

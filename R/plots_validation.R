@@ -61,9 +61,10 @@ plotsilhouette.cluster_fit <- function(x, ...) {
     ggplot2::geom_segment(linewidth = 0.7) +
     ggplot2::geom_hline(yintercept = mean(sil_df$width), linetype = "dashed", linewidth = 0.4) +
     ggplot2::labs(
-      title = "Silhouette widths",
+      title = "How well does each observation fit its cluster?",
       subtitle = paste0(
-        "Dashed line = mean width (", sprintf("%.2f", mean(sil_df$width)), ")",
+        "Mean width ", sprintf("%.2f", mean(sil_df$width)), " (dashed). Best fit: cluster ", names(which.max(means)),
+        sprintf(" (%.2f). ", max(means)), sum(sil_df$width < 0), " below 0, closer to another cluster",
         if (n_noise > 0L) paste0("; ", n_noise, " noise points left out")
       ),
       x = "Observation (sorted within cluster)", y = "Silhouette width", color = "Cluster: mean (n)"

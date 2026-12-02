@@ -46,7 +46,7 @@ plotclusters.cluster_explore <- function(x, ...) {
   if (is.null(labels)) {
     labels <- list(x = "PC1", y = "PC2")
   }
-  embedding_plot(x$plot_data, labels, "Cluster embedding")
+  embedding_plot(x$plot_data, labels, "Which observations group together?")
 }
 
 # Scatter colored by cluster, with each cluster named at its median point.
@@ -59,7 +59,15 @@ embedding_plot <- function(d, labels, title) {
       data = mid[mid$cluster != "Noise", ], ggplot2::aes(label = .data[["cluster"]]),
       color = "black", fontface = "bold", size = 3.5, min.segment.length = 0, max.overlaps = Inf, seed = 1, show.legend = FALSE
     ) +
-    ggplot2::labs(title = title, x = labels$x, y = labels$y, color = "Cluster") +
+    ggplot2::labs(
+      title = title,
+      subtitle = sprintf(
+        "%d clusters, %d observations%s; nearby points are similar",
+        sum(levels(d$cluster) != "Noise"), nrow(d),
+        if (any(d$cluster == "Noise")) paste0(" (", sum(d$cluster == "Noise"), " noise)") else ""
+      ),
+      x = labels$x, y = labels$y, color = "Cluster"
+    ) +
     scale_color_cluster(levels(d$cluster)) +
     themephynotype()
 }
@@ -199,7 +207,15 @@ plotbiplot.cluster_explore <- function(x, data = NULL, embedding = c("auto", "pc
   p +
     ggplot2::geom_hline(yintercept = 0, color = "black", linetype = "dashed") +
     ggplot2::geom_vline(xintercept = 0, color = "black", linetype = "dashed") +
-    ggplot2::labs(title = "Cluster biplot", x = biplot_data$xlab, y = biplot_data$ylab) +
+    ggplot2::labs(
+      title = "Which features separate the clusters?",
+      subtitle = if (biplot_data$var_geom == "arrow") {
+        "Arrows point to higher values: points near an arrow are high on that feature"
+      } else {
+        "Triangles are categories: points near a category often have it"
+      },
+      x = biplot_data$xlab, y = biplot_data$ylab
+    ) +
     themephynotype()
 }
 
@@ -332,7 +348,15 @@ plotclustersizes.cluster_explore <- function(x, ...) {
     ggplot2::geom_text(ggplot2::aes(label = .data[["label"]]), vjust = -0.5, size = 3.3) +
     scale_fill_cluster(levels(dat$cluster)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.1))) +
-    ggplot2::labs(title = "Cluster sizes", x = "Cluster", y = "Size") +
+    ggplot2::labs(
+      title = "How large is each cluster?",
+      subtitle = with(dat[dat$cluster != "Noise", ], sprintf(
+        "Largest: cluster %s (%.0f%%). Smallest: cluster %s (%.0f%%).",
+        cluster[which.max(size)], 100 * max(size) / sum(dat$size),
+        cluster[which.min(size)], 100 * min(size) / sum(dat$size)
+      )),
+      x = "Cluster", y = "Number of observations"
+    ) +
     themephynotype()
 }
 
@@ -394,9 +418,19 @@ plotfeatureprofiles.cluster_explore <- function(x, features = NULL, ...) {
     ggplot2::scale_y_discrete(limits = names(sort(tapply(abs(dat$z), dat$feature, max)))) +
     ggplot2::scale_fill_gradient2(low = "#56B4E9", mid = "white", high = "#E69F00", limits = c(-lim, lim)) +
     ggplot2::labs(
-      title = "Feature profiles",
-      subtitle = "Text = cluster mean (% for categories); color = standardized mean",
+      title = "What characterizes each cluster?",
+      subtitle = profile_takeaway(dat),
       x = "Cluster", y = NULL, fill = "SD from\noverall mean"
     ) +
     themephynotype()
+}
+
+# One line per cluster (up to six): its most distinctive feature.
+profile_takeaway <- function(dat) {
+  top <- do.call(rbind, lapply(split(dat, dat$cluster, drop = TRUE), function(g) g[which.max(abs(g$z)), ]))
+  if (nrow(top) > 6L) return("Color = standardized mean (SD from overall mean); text = cluster mean (% for categories)")
+  word <- ifelse(top$z > 0, "high", "low")
+  what <- ifelse(top$share, sprintf("%s %s (%.0f%%)", ifelse(top$z > 0, "often", "rarely"), top$feature, 100 * top$mean),
+                 sprintf("%s %s (%s)", word, top$feature, formatC(top$mean, digits = 3, format = "fg")))
+  paste(paste0(ifelse(top$cluster == "Noise", "Noise", paste("Cluster", top$cluster)), ": ", what), collapse = "\n")
 }
