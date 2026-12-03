@@ -29,12 +29,15 @@ validate_kmm_params <- function(data, params) {
 #' (assumed missing at random) drop out of each observation's likelihood, the
 #' exact marginal likelihood under conditional independence; a row with no
 #' observed value gets the proportions as posterior. By default
-#' (`transform = "yj"`), each standardised numeric variable enters through a
-#' Yeo-Johnson transform whose parameter is re-estimated at every M-step
-#' (generalised EM: golden-section search near the current value, likelihood
-#' including the Jacobian), starting from its
-#' marginal estimate. Without it, a Gaussian mixture spends components on the
-#' tails of skewed variables; with Gaussian data the parameters stay close to 1.
+#' (`transform = "yj"`), each standardised continuous variable (at least 10
+#' distinct observed values) enters through a Yeo-Johnson transform estimated
+#' once on the whole sample (parameter in \eqn{[-1, 2]}) and held fixed; the
+#' likelihood includes its Jacobian. Without it, a Gaussian mixture spends
+#' components on the tails of skewed variables. `transform = "yj_em"`
+#' re-estimates the parameters at every M-step (generalised EM); it fits skewed
+#' clusters as well but makes partitions of real data less reproducible, since
+#' cluster-dependent transforms create competing optima. `"none"` fits the plain
+#' model.
 #' Starts are k-means++ seedings. The fit returns posterior probabilities, parameters,
 #' log-likelihood, BIC and ICL.
 #'
@@ -131,7 +134,7 @@ predict_kmm <- function(object, new_data, ...) {
 
 kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-6, scale_numeric = TRUE,
                 center_num = c("mean", "median", "trimmed"), missing = c("pairwise", "fail"), seed = NULL,
-                model = c("latent", "adaptive", "fixed"), algo = c("EM", "CEM"), transform = c("yj", "none"),
+                model = c("latent", "adaptive", "fixed"), algo = c("EM", "CEM"), transform = c("yj", "yj_em", "none"),
                 engine = c("cpp", "r")) {
   center_num <- match.arg(center_num)
   missing <- match.arg(missing)
@@ -174,7 +177,7 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
                center_num = center_num, missing = missing, engine = engine, model = model)
   if (model == "latent") {
     out <- c(.kmm_latent(m, n, as.integer(k), as.integer(nstart), algo, as.integer(iter.max), tol, prep, lev, lambda,
-                         transform == "yj"), base)
+                         transform), base)
   } else {
     w <- list(num = rep(1, length(prep$num_vars)), cat = rep(lambda, length(lev)))
     if (engine == "cpp") {
@@ -221,13 +224,27 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
 # BIC and ICL count (k - 1) proportions, k p means, p variances and q dispersions.
 .kmm_latent <- function(m, n, k, nstart, algo, iter.max, tol, prep, lev, lambda, transform) {
   p <- ncol(m$num); q <- ncol(m$cat); sc <- prep$num_scale
-  transform <- transform && p > 0
-  lam0 <- if (transform) apply(m$num, 2, .kmm_yj_marginal) else rep(1, p)
-  mt <- if (transform) replace(m, "num", list(.kmm_yj_mat(m$num, lam0))) else m
+  if (p == 0) transform <- "none"
+  # transformed variables: continuous ones (at least KMM_YJ_MIN distinct observed values); with "yj" the
+  # parameter is estimated once on the whole sample and held fixed (cluster-dependent parameters make the
+  # likelihood multimodal and the partitions unstable); "yj_em" re-estimates it at every M-step
+  tr <- transform != "none" & apply(m$num, 2, function(z) length(unique(z[!is.na(z)]))) >= KMM_YJ_MIN
+  lam0 <- rep(1, p)
+  if (transform == "yj") lam0[tr] <- apply(m$num[, tr, drop = FALSE], 2, .kmm_yj_marginal, range = KMM_YJ_RANGE)
+  if (transform == "yj_em") lam0[tr] <- apply(m$num[, tr, drop = FALSE], 2, .kmm_yj_marginal)
+  mt <- if (any(tr)) replace(m, "num", list(.kmm_yj_mat(m$num, lam0))) else m
   init <- matrix(t(replicate(nstart, .kmm_pp_rows(mt, n, k, lambda))) - 1L, nstart)
-  r <- .kmm_latent_cpp(m$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol, lam0, transform)
+  r <- if (transform == "yj_em") .kmm_latent_cpp(m$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol, lam0, TRUE)
+       else .kmm_latent_cpp(mt$num, m$cat, m$nlev, n, k, init, algo == "CEM", iter.max, tol, lam0, FALSE)
+  if (transform == "yj") {  # Jacobian of the fixed transform, so the likelihood is on the data scale
+    r$loglik <- r$loglik + sum(vapply(which(tr), function(j) {
+      z <- m$num[, j]; (lam0[j] - 1) * sum(sign(z) * log1p(abs(z)), na.rm = TRUE) }, 0))
+    r$lambda <- lam0
+  }
+  if (transform == "yj_em") r$lambda[!tr] <- 1
+  transform <- any(tr)
   ll <- r$loglik - if (p) sum(colSums(!is.na(m$num)) * log(sc)) else 0
-  npar <- (k - 1) + k * p + p + q + if (transform) p else 0
+  npar <- (k - 1) + k * p + p + q + sum(tr)
   t <- r$posterior; ent <- -sum(t[t > 0] * log(t[t > 0]))
   cl <- max.col(t, ties.method = "first")
   dimnames(t) <- list(NULL, paste0("cluster_", seq_len(k)))
@@ -243,6 +260,8 @@ kmm <- function(data, k, lambda = "auto", nstart = 10, iter.max = 100, tol = 1e-
 # Adaptive weights: [total / (pooled within + KMM_SHRINK x total)]^KMM_POWER per variable, so a weight is at
 # most (1 / KMM_SHRINK)^KMM_POWER = 2 times its base. Chosen on the kmm-bench pilot (2026-12-02).
 KMM_SHRINK <- 0.25
+KMM_YJ_MIN <- 10            # fewer distinct observed values: variable left untransformed
+KMM_YJ_RANGE <- c(-1, 2)    # range of the fixed (marginal) Yeo-Johnson parameter
 KMM_POWER <- 0.5
 
 # One Lloyd-type run from k random rows. Distances and prototype updates run in C++; the random
@@ -296,8 +315,8 @@ lambda_kmm <- function(data, scale_numeric = TRUE) {
 }
 .kmm_yj_mat <- function(x, l) { x[] <- vapply(seq_len(ncol(x)), function(j) .kmm_yj(x[, j], l[j]), x[, 1]); x }
 # marginal maximum-likelihood transform parameter of one standardised variable (normal after transform)
-.kmm_yj_marginal <- function(z) {
+.kmm_yj_marginal <- function(z, range = c(-2, 4)) {
   z <- z[!is.na(z)]; sj <- sum(sign(z) * log1p(abs(z)))
   stats::optimize(function(l) 0.5 * length(z) * log(mean((.kmm_yj(z, l) - mean(.kmm_yj(z, l)))^2)) - (l - 1) * sj,
-                  c(-2, 4))$minimum
+                  range)$minimum
 }

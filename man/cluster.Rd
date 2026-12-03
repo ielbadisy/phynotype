@@ -89,9 +89,10 @@ Requires the \code{clustMixType} package.}
 the parsimonious mixture \verb{[pk, Ej, L, B]} of MIXMOD (Biernacki et al.,
 2006): Gaussian numeric variables with variances common to clusters and
 categorical variables that take the cluster mode with a probability
-learned per variable, after a Yeo-Johnson transform of each numeric
-variable estimated within the model (\code{transform = "yj"}, the default;
-\code{"none"} for the plain model). It is fitted by EM (\code{algo = "EM"}, or \code{"CEM"}) with
+learned per variable, after a Yeo-Johnson transform of each continuous
+variable estimated once on the whole sample (\code{transform = "yj"}, the
+default; \code{"yj_em"} re-estimates it within the EM, \code{"none"} fits the plain
+model). It is fitted by EM (\code{algo = "EM"}, or \code{"CEM"}) with
 k-means++ starts, handles missing values exactly by dropping them from
 each likelihood term, and returns posterior memberships, the
 log-likelihood, BIC and ICL (\code{fitted_object$bic}), so \code{k} can be chosen by

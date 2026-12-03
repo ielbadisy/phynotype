@@ -68,6 +68,11 @@ test_that("latent KMM Yeo-Johnson: likelihood with Jacobian, recovery under skew
   expect_equal(f$loglik, sum(log(rowSums(dens))) + jac, tolerance = 1e-6)
   expect_true(all(th$yj < 0.7))  # log-normal variables: transform close to log
   expect_gt(mclust::adjustedRandIndex(f$cluster, y), mclust::adjustedRandIndex(kmm(x, 3, seed = 1, transform = "none")$cluster, y))
+  fe <- kmm(x, 3, seed = 1, transform = "yj_em")
+  expect_gt(mclust::adjustedRandIndex(fe$cluster, y), 0.5)
+  # discrete variables (< 10 distinct values) are left untransformed
+  xd <- cbind(x, d = as.numeric(sample(0:4, n, TRUE)))
+  expect_identical(unname(kmm(xd, 3, seed = 1)$parameters$yj[["d"]]), 1)
   fc <- cluster(x, "kmm", k = 3, seed = 1)
   expect_identical(predict(fc, x)$clusters, fc$clusters)
   v <- c(-3, -0.5, 0, 0.7, 4)
