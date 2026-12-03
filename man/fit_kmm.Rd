@@ -26,12 +26,15 @@ learned weights \eqn{1/\sigma_j^2} and
 (assumed missing at random) drop out of each observation's likelihood, the
 exact marginal likelihood under conditional independence; a row with no
 observed value gets the proportions as posterior. By default
-(\code{transform = "yj"}), each standardised numeric variable enters through a
-Yeo-Johnson transform whose parameter is re-estimated at every M-step
-(generalised EM: golden-section search near the current value, likelihood
-including the Jacobian), starting from its
-marginal estimate. Without it, a Gaussian mixture spends components on the
-tails of skewed variables; with Gaussian data the parameters stay close to 1.
+(\code{transform = "yj"}), each standardised continuous variable (at least 10
+distinct observed values) enters through a Yeo-Johnson transform estimated
+once on the whole sample (parameter in \eqn{[-1, 2]}) and held fixed; the
+likelihood includes its Jacobian. Without it, a Gaussian mixture spends
+components on the tails of skewed variables. \code{transform = "yj_em"}
+re-estimates the parameters at every M-step (generalised EM); it fits skewed
+clusters as well but makes partitions of real data less reproducible, since
+cluster-dependent transforms create competing optima. \code{"none"} fits the plain
+model.
 Starts are k-means++ seedings. The fit returns posterior probabilities, parameters,
 log-likelihood, BIC and ICL.
 }
