@@ -28,7 +28,8 @@ exact marginal likelihood under conditional independence; a row with no
 observed value gets the proportions as posterior. By default
 (\code{transform = "yj"}), each standardised numeric variable enters through a
 Yeo-Johnson transform whose parameter is re-estimated at every M-step
-(generalised EM, likelihood including the Jacobian), starting from its
+(generalised EM: golden-section search near the current value, likelihood
+including the Jacobian), starting from its
 marginal estimate. Without it, a Gaussian mixture spends components on the
 tails of skewed variables; with Gaussian data the parameters stay close to 1.
 Starts are k-means++ seedings. The fit returns posterior probabilities, parameters,

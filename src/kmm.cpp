@@ -199,10 +199,8 @@ List kmm_fit_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, Numeric
   Mix M(xn, xc, n);
   const int p = M.p, q = M.q;
   std::vector<double> bwn(p, 1.0), bwc(w.begin(), w.end()), total(p + q), within(p + q);
-  {                                                       // total dispersion: one cluster
-    std::vector<int> one(n, 0); std::vector<double> tpn(p); std::vector<int> tpc(q);
-    update(M, one, 1, nlev, tpn, tpc, total);
-  }
+  std::vector<double> tpn(p); std::vector<int> tpc(q);   // overall mean / mode, total dispersion
+  { std::vector<int> one(n, 0); update(M, one, 1, nlev, tpn, tpc, total); }
   std::vector<double> pn((size_t) k * p), wn(p), wc(q), dmin(n);
   std::vector<int> pc((size_t) k * q), cl(n), ncl(n);
   auto reweight = [&]() {
@@ -261,6 +259,10 @@ List kmm_fit_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, Numeric
     for (int g = 0; g < k; ++g) {                         // partial Fisher-Yates: k distinct rows
       int r = std::min(g + (int) (unif_rand() * (n - g)), n - 1);
       std::swap(idx[g], idx[r]); set_proto_row(M, idx[g], pn, pc, g);
+      // a seed row's missing values take the overall mean / mode, so every row can be compared with
+      // every initial prototype (a row observing only variables missing in all seeds had no distance)
+      for (int j = 0; j < p; ++j) if (ISNAN(pn[(size_t) g * p + j])) pn[(size_t) g * p + j] = tpn[j];
+      for (int j = 0; j < q; ++j) if (pc[(size_t) g * q + j] == NA_INTEGER) pc[(size_t) g * q + j] = tpc[j];
     }
     int it; double obj = lloyd(adapt, it);
     double crit = adapt ? criterion() : obj;
@@ -340,33 +342,42 @@ static double estep(const std::vector<double>& lp, int n, int k, bool cem, std::
   return ll;
 }
 
-// Yeo-Johnson transform and the log-Jacobian term (l - 1) sign(z) log(1 + |z|) of one value
-static inline double yj(double z, double l) {
-  if (z >= 0) return std::fabs(l) < 1e-8 ? std::log1p(z) : (std::pow(z + 1, l) - 1) / l;
-  return std::fabs(l - 2) < 1e-8 ? -std::log1p(-z) : -(std::pow(1 - z, 2 - l) - 1) / (2 - l);
+// yj() from precomputed a = log(1 + |z|): exp() instead of pow()
+static inline double yj_a(double z, double a, double l) {
+  if (z >= 0) return std::fabs(l) < 1e-8 ? a : std::expm1(l * a) / l;
+  return std::fabs(l - 2) < 1e-8 ? -a : -std::expm1((2 - l) * a) / (2 - l);
 }
-// profile log-likelihood of variable j at transform l given posteriors t: cluster means, common variance
-static double yj_profile(const double* z, int n, int k, const std::vector<double>& t, double l, double sj) {
-  std::vector<double> sw(k, 0.0), sx(k, 0.0), y(n);
+// profile log-likelihood of variable j at transform l given posteriors t: cluster means, common variance.
+// lz = log(1 + |z|), y and the k-vectors are work buffers.
+static double yj_profile(const double* z, const double* lz, int n, int k, const std::vector<double>& t, double l,
+                         double sj, std::vector<double>& y, std::vector<double>& sw, std::vector<double>& sx) {
+  std::fill(sw.begin(), sw.end(), 0.0); std::fill(sx.begin(), sx.end(), 0.0);
   int no = 0;
-  for (int i = 0; i < n; ++i) { if (ISNAN(z[i])) continue; ++no; y[i] = yj(z[i], l);
-    for (int g = 0; g < k; ++g) { double w = t[(size_t) i * k + g]; sw[g] += w; sx[g] += w * y[i]; } }
+  for (int i = 0; i < n; ++i) { if (ISNAN(z[i])) continue; ++no; y[i] = yj_a(z[i], lz[i], l);
+    const double* ti = t.data() + (size_t) i * k;
+    for (int g = 0; g < k; ++g) { sw[g] += ti[g]; sx[g] += ti[g] * y[i]; } }
   for (int g = 0; g < k; ++g) sx[g] = sw[g] > 0 ? sx[g] / sw[g] : 0.0;
   double ss = 0.0;
   for (int i = 0; i < n; ++i) { if (ISNAN(z[i])) continue;
-    for (int g = 0; g < k; ++g) { double d = y[i] - sx[g]; ss += t[(size_t) i * k + g] * d * d; } }
+    const double* ti = t.data() + (size_t) i * k;
+    for (int g = 0; g < k; ++g) { double d = y[i] - sx[g]; ss += ti[g] * d * d; } }
   return -0.5 * no * std::log(std::max(ss / no, 1e-12)) + (l - 1) * sj;
 }
-// golden-section maximisation of the profile over [-2, 4]
-static double yj_update(const double* z, int n, int k, const std::vector<double>& t, double sj) {
+// generalised M-step for one transform: golden section on [l0 - 0.25, l0 + 0.25] within [-2, 4], keeping l0
+// unless the search finds a higher profile (so the likelihood never decreases)
+static double yj_update(const double* z, const double* lz, int n, int k, const std::vector<double>& t, double sj,
+                        double l0) {
+  std::vector<double> y(n), sw(k), sx(k);
+  auto f = [&](double l) { return yj_profile(z, lz, n, k, t, l, sj, y, sw, sx); };
   const double r = (std::sqrt(5.0) - 1) / 2;
-  double a = -2, b = 4, c = b - r * (b - a), d = a + r * (b - a);
-  double fc = yj_profile(z, n, k, t, c, sj), fd = yj_profile(z, n, k, t, d, sj);
-  for (int it = 0; it < 40; ++it) {
-    if (fc > fd) { b = d; d = c; fd = fc; c = b - r * (b - a); fc = yj_profile(z, n, k, t, c, sj); }
-    else { a = c; c = d; fc = fd; d = a + r * (b - a); fd = yj_profile(z, n, k, t, d, sj); }
+  double a = std::max(-2.0, l0 - 0.25), b = std::min(4.0, l0 + 0.25), c = b - r * (b - a), d = a + r * (b - a);
+  double fc = f(c), fd = f(d);
+  for (int it = 0; it < 20; ++it) {
+    if (fc > fd) { b = d; d = c; fd = fc; c = b - r * (b - a); fc = f(c); }
+    else { a = c; c = d; fc = fd; d = a + r * (b - a); fd = f(d); }
   }
-  return (a + b) / 2;
+  double m = (a + b) / 2;
+  return f(m) > f(l0) ? m : l0;
 }
 
 // nstart runs from the rows in `init` (nstart x k, 0-based) as initial centres; numeric data standardised
@@ -379,14 +390,15 @@ List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int 
   Latent M(xn, xc, nlev, n, k);
   const int p = M.p, q = M.q;
   const double* zp = xn.begin();
-  std::vector<double> ybuf(transform ? (size_t) n * p : 0), lam(lam0.begin(), lam0.end()), sj(p, 0.0);
+  std::vector<double> ybuf(transform ? (size_t) n * p : 0), lzb(transform ? (size_t) n * p : 0),
+                      lam(lam0.begin(), lam0.end()), sj(p, 0.0);
   auto retransform = [&]() {
-    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) {
-      double z = zp[i + (size_t) j * n]; ybuf[i + (size_t) j * n] = ISNAN(z) ? NA_REAL : yj(z, lam[j]); }
+    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) { size_t o = i + (size_t) j * n;
+      ybuf[o] = ISNAN(zp[o]) ? NA_REAL : yj_a(zp[o], lzb[o], lam[j]); }
   };
   if (transform) {
-    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) { double z = zp[i + (size_t) j * n];
-      if (!ISNAN(z)) sj[j] += (z >= 0 ? 1 : -1) * std::log1p(std::fabs(z)); }
+    for (int j = 0; j < p; ++j) for (int i = 0; i < n; ++i) { size_t o = i + (size_t) j * n; double z = zp[o];
+      if (ISNAN(z)) continue; lzb[o] = std::log1p(std::fabs(z)); sj[j] += (z >= 0 ? 1 : -1) * lzb[o]; }
     retransform(); M.xn = ybuf.data();
   }
   auto jacobian = [&]() { double s = 0.0; if (transform) for (int j = 0; j < p; ++j) s += (lam[j] - 1) * sj[j]; return s; };
@@ -419,7 +431,8 @@ List kmm_latent_cpp(NumericMatrix xn, IntegerMatrix xc, IntegerVector nlev, int 
       if (std::fabs(ll - old) < tol * std::fabs(ll)) break;
       old = ll;
       if (transform) {                                     // transform step, then the closed-form M-step
-        for (int j = 0; j < p; ++j) lam[j] = yj_update(zp + (size_t) j * n, n, k, t, sj[j]);
+        for (int j = 0; j < p; ++j)
+          lam[j] = yj_update(zp + (size_t) j * n, lzb.data() + (size_t) j * n, n, k, t, sj[j], lam[j]);
         retransform();
       }
       std::vector<double> nk(k, 0.0);                      // M-step, all closed form
