@@ -1,6 +1,8 @@
 phynotype
 ================
 
+<img src="man/figures/logo.png" align="right" height="139" alt="phynotype hex logo: a bunch of grapes" />
+
 `phynotype` is an R package for clustering workflows, consensus
 meta-clustering, validation, exploration, prediction, and plotting.
 
